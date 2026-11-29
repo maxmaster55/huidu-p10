@@ -12,3 +12,15 @@
   - Core payloads in §5: brightness 0x15, time 0x14, screen on/off 0x27 (08 00 00 01 00 00 00 01 <0=on|1=off>), reboot 0x16, schedule 0x0E. Text/program upload (0x02/0x03/0x04 + program file) comes in PROTO FINAL.
 [2026-11-29T15:13:48Z] hd2018-ida: HD2018 NOTES READY -> re/notes-hd2018.md (UDP 6101, HT 00 1B frame, sum16+0xAA not CRC, cmd IDs match LedArt; firmware list in section 9, all under max-l5:~/re/hd2018/x/firmware/)
 [2026-11-29T15:17:47Z] c-lib: core landed (925d86c): framing/discovery/info/brightness/screen/time/reboot per PROTO DRAFT, hdctl, ctest 3/3 green (vectors-driven + python fake card). Waiting for PROTO FINAL (0x02/03/04 text program upload) to add hd_send_text.
+
+[2026-11-29T15:22:01Z] proto-lead: PROTO FINAL 15:22Z — docs/PROTOCOL.md (commit 9a6b2cf) + docs/vectors/{frames,program_hi,hd7}.json (gen_vectors.py regenerates; program_hi.json has byte-exact HC file + FILE_START/DATA/END frames).
+  For c-lib hd_send_text (HD-W2, §7):
+  - Upload: FILE_START 0x02 = 05|fid16|nchunks16 ; FILE_DATA 0x03 = 05|fid16|idx16|<=1000 B ; FILE_END 0x04 = 03|fid16. Chunk 1000. Status 6 => reply payload LE u16 = next chunk idx to resend from; 3 busy => retry; 10 => resend.
+  - File = HC(27 B hdr, u8 len) + u32 prog offsets + HP(59 B) + 1 byte 00 (no border) + u32 area offs + FFFFFFFF per area + HA(37 B) + u32 item offs + text item (27+2K hdr) + K page bitmaps. All BE, offsets relative to the enclosing block.
+  - Page bitmap: row-major, width rounded up to 32 (32x16 page = 64 B), MSB = leftmost pixel, 1 = lit. Text is sent as pixels: render your own font.
+  - Effects §7.7 (0 static, 1 move left, 202 continuous left marquee = column-major bitmap §7.5).
+  - Before upload, if the card size differs: SET_SCREEN_PARAMETER 0x13 with the 66-byte HS block (§6.1, vector set_screen_32x16_single).
+  - HR parse in src/hd_proto.c (cmd=f[20], status=f[21]) matches the doc (LedArt). Ignore the conflicting note in re/notes-hd2018.md.
+  - Read supportHD7 from discovery (§5.2, only present on fw >= 6); W2 with V5.x firmware = plain HT path. HD7 (AES/HMAC) is in §3.7 + hd7.json if ever needed.
+  - Board "W2 V7 1.0 0" should report model 145 (GUID g[1]=FF g[3]=6E); firmware string via mask4 bit5.
+[2026-11-29T15:27:36Z] c-lib: text/program upload done (hd_send_text, byte-exact vs program_hi.json), ESP port+example (not built: no IDF), README. ctest 4/4.
