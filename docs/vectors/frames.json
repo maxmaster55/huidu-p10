@@ -93,6 +93,27 @@
       "request_hex": "48 54 00 1b 00 20 16 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 02 01 05 13 aa",
       "request_len": 32,
       "msg_id": 305419896
+    },
+    {
+      "name": "set_time_switch",
+      "description": "SET_TIME_SWITCH(0x0E): on 07:00:00, off 23:00:00, enabled",
+      "derived_from": "LedArt N3/n.E() + x.f(): [8][u24 on][u24 off][enable]",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 26 0e 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 08 00 62 70 01 43 70 01 06 9d aa",
+      "request_len": 38,
+      "msg_id": 305419896
+    },
+    {
+      "name": "set_screen_32x16_single",
+      "description": "SET_SCREEN_PARAMETER(0x13): 66-byte HS block, 32x16, colour 0 (single), grey 1",
+      "derived_from": "LedArt N3/n.A() + N3/x.g(); brightness block fixed 100 %, cross-screen = x.d() fallback; play/screen type 0 (INFERRED defaults)",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 60 13 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 48 53 00 42 00 20 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 31 31 31 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 08 00 08 00 00 00 08 00 10 00 08 00 04 00 10 00 08 00 08 00 01 00 00 00 00 00 07 46 aa",
+      "request_len": 96,
+      "msg_id": 305419896,
+      "hs_block_hex": "48 53 00 42 00 20 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 31 31 31 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 08 00 08 00 00 00 08 00 10 00 08 00 04 00 10 00 08 00 08 00 01 00 00 00 00 00"
     }
   ]
 }
