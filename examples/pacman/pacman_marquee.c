@@ -56,14 +56,12 @@ int pm_marquee_build(uint8_t *out, size_t cap)
 
     for (u = 0; u < PM_MQ_UNITS; u++) {
         int base = (int)(u * PM_MQ_UNIT);
-        /* Pellets in front of Pac-Man (left side). */
-        for (i = 0; i < 6; i++)
-            pellet(&cv, base + 6 + i * 8, 7);
-        /* One Pac-Man, mouth facing the pellets. */
-        blit(&cv, base + 54, SPR_Y, PAC_OPEN, 1);
-        /* Gap, then one ghost chasing. */
-        blit(&cv, base + 88, SPR_Y, GHOST, 1);
-        /* columns 102..127 stay empty so the loop does not pack scenes. */
+        /* Ghost in front, a few pellets, Pac-Man behind chasing it (mouth left). */
+        blit(&cv, base + 8, SPR_Y, GHOST, 1);
+        for (i = 0; i < 4; i++)
+            pellet(&cv, base + 28 + i * 10, 7);
+        blit(&cv, base + 72, SPR_Y, PAC_OPEN, 1);
+        /* columns 86..127 empty so only one chase is on the 96px strip. */
     }
 
     memset(&p, 0, sizeof p);
