@@ -67,7 +67,7 @@ def main():
     rc, out = run("text", "THE QUICK BROWN FOX")
     check("long text becomes marquee", rc == 0 and card.program and card.program["effect"] == 202, out)
     rc, out = run("layout", "fixed,center:Title", "scroll:a long message here", "live,d=1:T={}C=23.46")
-    check("layout: rows too short for the font rejected", rc != 0 and "7 px" in out, out)
+    check("layout: rows too short for the font rejected", rc != 0 and "taller than area" in out, out)
     rc, out = run("layout", "fixed,center@0,0,64,8:Title", "live,d=1,right@32,8,32,8:T={}C=23.46", "scroll@0,8,32,8:a long message")
     p = card.program
     areas = p["areas"] if p else []

@@ -1,4 +1,4 @@
-/* Join Wi-Fi, find a Huidu card, show text. HARDWARE-UNTESTED, not compiled in CI. */
+/* Join Wi-Fi, find a Huidu card, show text (or the layout demo: title + scroller + live value). HARDWARE-UNTESTED, not compiled in CI. */
 #include <stdio.h>
 #include <string.h>
 
@@ -13,6 +13,7 @@
 
 #include "hd_port_esp.h"
 #include "huidu/hd_client.h"
+#include "layout_demo.h"
 
 static const char *TAG = "huidu";
 static EventGroupHandle_t s_wifi;
@@ -46,7 +47,12 @@ static void wifi_connect(void)
 }
 
 /* Static buffers: the library never allocates. */
-static uint8_t tx[HD_MIN_TX_BUF], rx[HD_MIN_RX_BUF], work[4096];
+static uint8_t tx[HD_MIN_TX_BUF], rx[HD_MIN_RX_BUF];
+#ifdef CONFIG_HD_DEMO_LAYOUT
+static layout_demo_t demo;
+#else
+static uint8_t work[4096];
+#endif
 
 void app_main(void)
 {
@@ -54,7 +60,6 @@ void app_main(void)
     hd_transport_t t;
     hd_client_t c;
     hd_device_t dev;
-    hd_text_opts_t o;
     int r;
 
     ESP_ERROR_CHECK(nvs_flash_init());
@@ -71,8 +76,25 @@ void app_main(void)
              hd_guid_model(dev.guid), dev.params.width, dev.params.height, dev.params.firmware);
     hd_client_select(&c, &dev);
 
-    hd_text_opts_default(&o, dev.params.width ? dev.params.width : 32, dev.params.height ? dev.params.height : 16);
-    r = hd_send_text(&c, &o, CONFIG_HD_TEXT, work, sizeof work);
-    ESP_LOGI(TAG, "send_text -> %d (status %u)", r, c.last_status);
+#ifdef CONFIG_HD_DEMO_LAYOUT
+    /* Fixed title + scrolling message + live value, re-sent only when the value changes
+     * (and at most every 2 s: each update re-uploads the whole screen, see docs/LAYOUT.md). */
+    r = layout_demo_init(&demo, dev.params.width ? dev.params.width : 64, dev.params.height ? dev.params.height : 16,
+                         CONFIG_HD_TEXT, CONFIG_HD_SCROLL_TEXT);
+    if (r != HD_OK) { ESP_LOGE(TAG, "layout invalid: %s", demo.layout.err_msg ? demo.layout.err_msg : "?"); return; }
+    for (unsigned sec = 0;; sec += CONFIG_HD_UPDATE_SECONDS) {
+        r = layout_demo_tick(&demo, &c, layout_demo_fake_sensor(sec));   /* replace with a real sensor read */
+        if (r < 0) ESP_LOGW(TAG, "update failed (%d, status %u), will retry", r, c.last_status);
+        else if (r == 1) ESP_LOGI(TAG, "screen uploaded (%zu B)", demo.layout.last_file_len);
+        vTaskDelay(pdMS_TO_TICKS(CONFIG_HD_UPDATE_SECONDS * 1000));
+    }
+#else
+    {
+        hd_text_opts_t o;
+        hd_text_opts_default(&o, dev.params.width ? dev.params.width : 32, dev.params.height ? dev.params.height : 16);
+        r = hd_send_text(&c, &o, CONFIG_HD_TEXT, work, sizeof work);
+        ESP_LOGI(TAG, "send_text -> %d (status %u)", r, c.last_status);
+    }
+#endif
     hd_esp_close(&port);
 }

@@ -8,17 +8,7 @@
 
 #include "huidu/hd_client.h"
 
-/* Font type: text-intl's hd_render.h when present, else an opaque placeholder
- * (NULL = built-in ASCII 5x7). */
-#if defined(__has_include)
-#if __has_include("huidu/hd_render.h")
-#include "huidu/hd_render.h"
-#define HD_LAYOUT_HAVE_RENDER 1
-#endif
-#endif
-#ifndef HD_LAYOUT_HAVE_RENDER
-typedef struct hd_font hd_font_t;
-#endif
+#include "huidu/hd_render.h" /* hd_font_t, hd_dir_t (text-intl) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,8 +19,7 @@ extern "C" {
 
 typedef enum { HD_SEG_FIXED = 0, HD_SEG_SCROLL = 1, HD_SEG_LIVE = 2 } hd_seg_type_t;
 typedef enum { HD_ALIGN_START = 0, HD_ALIGN_LEFT, HD_ALIGN_CENTER, HD_ALIGN_RIGHT } hd_align_t;
-/* START = left for LTR text, right for RTL text. */
-typedef enum { HD_DIR_AUTO = 0, HD_DIR_LTR, HD_DIR_RTL } hd_layout_dir_t;
+/* START = left for LTR text, right for RTL text. Direction: hd_dir_t from hd_render.h. */
 
 /* Value format flags (hd_segment_t.vflags) */
 #define HD_VF_ZERO 0x01          /* pad numbers with '0' instead of ' ' */
@@ -41,15 +30,16 @@ typedef enum { HD_DIR_AUTO = 0, HD_DIR_LTR, HD_DIR_RTL } hd_layout_dir_t;
 typedef struct hd_segment {
     hd_seg_type_t type;
     uint16_t x, y, w, h;         /* area on the (chained) panel, pixels; areas must not overlap */
-    const hd_font_t *font;       /* NULL = built-in 5x7 */
-    uint8_t scale;               /* built-in font pixel scale; 0 = auto (see docs/LAYOUT.md) */
+    const hd_font_t *font;       /* NULL = auto: 5x7 if it covers the text, else hd_font_fit() */
+    uint8_t scale;               /* integer pixel scale; 0 = auto (see docs/LAYOUT.md) */
     const char *text;            /* FIXED/SCROLL: UTF-8 text; LIVE: template with one "{}" slot */
     char *buf;                   /* LIVE: required, receives the formatted text.
                                   * FIXED/SCROLL: optional; if set text is copied in and
                                   * hd_layout_set_text() works. */
     uint16_t buf_cap;
     uint8_t align;               /* hd_align_t (FIXED, LIVE) */
-    uint8_t dir;                 /* hd_layout_dir_t */
+    uint8_t dir;                 /* hd_dir_t, default HD_DIR_AUTO */
+    uint8_t marks;               /* HD_MARKS_DROP (default) / HD_MARKS_DRAW */
     uint8_t blink;               /* 1 = flicker effect (FIXED, LIVE) */
     uint8_t effect;              /* FIXED/LIVE: raw effect code, 0 static (not 202/203) */
     uint8_t scroll_right;        /* SCROLL: 1 = continuous right (203), else left (202) */

@@ -15,6 +15,7 @@ the core, caller-supplied buffers, I/O through a small transport struct.
 | Discovery (UDP broadcast, GET_PARAMETERS) | `hd_discover` | per spec; reply layout partly inferred |
 | Device info (size, model, firmware, name) | `hd_get_info`, `hd_guid_model` | model-in-reply INFERRED |
 | Send text to an area (static, or scrolling marquee) | `hd_send_text`, `hd_text_build_file`, `hd_upload_file` | file layout from LedArt; never run on a card |
+| Multi-area screens: fixed / scrolling / live-value text, update only on change, rate limited | `hd_layout_*`, `hdctl layout` | see `docs/LAYOUT.md`; no card-side fast path exists, every update re-uploads the file |
 | Brightness 0..100 % | `hd_set_brightness` | per spec |
 | Screen on/off | `hd_screen_power` | per spec |
 | Time sync | `hd_set_time` | per spec (LedArt 14-byte form) |
@@ -27,9 +28,9 @@ Chinese/UTF-8 text (built-in font is ASCII 5x7), colour (single colour only), `.
 ## Layout
 
 ```
-include/huidu/   hd_transport.h  hd_proto.h  hd_text.h  hd_client.h
+include/huidu/   hd_transport.h  hd_proto.h  hd_text.h  hd_client.h  hd_layout.h
 src/             hd_proto.c (framing/payloads, pure)  hd_text.c + hd_font5x7.c (canvas, program file)
-                 hd_client.c (session over hd_transport_t)
+                 hd_client.c (session over hd_transport_t)  hd_layout.c (areas, live values, push)
 ports/posix/     sockets port + hdctl CLI          ports/esp-idf/  lwIP port
 tests/           unit tests (vector driven), fake card
 tools/           fake_device.py (UDP fake card), e2e_udp.py
@@ -79,6 +80,19 @@ if (hd_discover(&c, &dev, 1, 2000) == 1) {
 Memory: `work` holds the whole program file: 233 B for 32x16 static text, ~4 B per text column for a scrolling
 marquee. Other targets: implement the four callbacks of `hd_transport_t` (`send`, `recv`, `now_ms`, optional
 `set_peer`, `sleep_ms`).
+
+## Layouts and live values
+
+```c
+hd_segment_t seg[2]; char buf[24]; uint8_t work[3072]; hd_layout_t lay;
+seg[0] = hd_seg_fixed(0, 0, 64, 8, "Title");
+seg[1] = hd_seg_live(0, 8, 64, 8, "T={}C", buf, sizeof buf);
+hd_layout_init(&lay, 64, 16, seg, 2, work, sizeof work);
+hd_layout_set_float(&lay, &seg[1], 23.5);   // 1 changed, 0 same
+hd_layout_push(&lay, &c);                   // uploads only if changed and >= 2 s since the last one
+```
+
+Details, the research on card-side update paths (there is none) and limits: `docs/LAYOUT.md`.
 
 ## ESP-IDF
 

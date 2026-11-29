@@ -2,16 +2,7 @@
 
 #include <string.h>
 
-/* ---- text renderer binding ------------------------------------------------
- * Single place that talks to the glyph renderer. Today: the built-in ASCII 5x7
- * font (non-ASCII code points draw as '?'). When text-intl's hd_render.h lands
- * these three functions forward to hd_text_measure()/hd_text_draw(). */
-
-static unsigned lay_height(const hd_font_t *font, unsigned scale)
-{
-    (void)font;
-    return 7u * scale;
-}
+/* ---- text renderer binding (hd_render.h / hd_font.h from text-intl) -------- */
 
 static unsigned utf8_len_cp(const char *s)
 {
@@ -21,46 +12,18 @@ static unsigned utf8_len_cp(const char *s)
     return n;
 }
 
-static unsigned lay_width(const hd_font_t *font, const char *utf8, unsigned scale, hd_layout_dir_t dir)
+static int lay_measure(const hd_segment_t *g, const hd_font_t *f, const char *s, hd_dir_t dir, unsigned scale,
+                       int *w, int *h)
 {
-    unsigned n = utf8_len_cp(utf8);
-    (void)font; (void)dir;
-    return n ? (n * 6u - 1u) * scale : 0u;
+    hd_text_style_t st;
+    hd_text_style_default(&st);
+    st.dir = dir; st.scale = (uint8_t)scale; st.marks = g->marks;
+    return hd_text_measure_ex(f, s, HD_TEXT_NUL, &st, w, h);
 }
 
-static void lay_draw(hd_canvas_t *cv, const hd_font_t *font, int x, int y, const char *utf8, unsigned scale,
-                     hd_layout_dir_t dir)
+static hd_dir_t lay_dir(const char *s)
 {
-    char one[2] = {0, 0};
-    (void)font; (void)dir;
-    for (; *utf8; utf8++) {
-        if (((unsigned char)*utf8 & 0xC0u) == 0x80u) continue;     /* continuation byte */
-        one[0] = ((unsigned char)*utf8 < 0x80u) ? *utf8 : '?';
-        hd_canvas_text(cv, x, y, one, scale);
-        x += (int)(6u * scale);
-    }
-}
-
-/* First strong character decides: Hebrew/Arabic blocks -> RTL, Latin letters -> LTR. */
-static hd_layout_dir_t detect_dir(const char *s)
-{
-    for (; *s; ) {
-        unsigned char c = (unsigned char)*s;
-        uint32_t cp;
-        if (c < 0x80u) {
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) return HD_DIR_LTR;
-            s++; continue;
-        }
-        if ((c & 0xE0u) == 0xC0u && s[1]) { cp = ((uint32_t)(c & 0x1Fu) << 6) | ((unsigned char)s[1] & 0x3Fu); s += 2; }
-        else if ((c & 0xF0u) == 0xE0u && s[1] && s[2]) {
-            cp = ((uint32_t)(c & 0x0Fu) << 12) | (((unsigned char)s[1] & 0x3Fu) << 6) | ((unsigned char)s[2] & 0x3Fu);
-            s += 3;
-        } else { s++; continue; }
-        if ((cp >= 0x0590 && cp <= 0x08FF) || (cp >= 0xFB1D && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF))
-            return HD_DIR_RTL;
-        if (cp >= 0xC0 && cp < 0x0590) return HD_DIR_LTR;
-    }
-    return HD_DIR_LTR;
+    return hd_text_base_dir(s, HD_TEXT_NUL);
 }
 
 /* ---- big-endian helpers ---------------------------------------------------- */
@@ -267,23 +230,35 @@ static const char *seg_str(const hd_segment_t *g)
     return (g->type == HD_SEG_LIVE || g->buf) ? g->buf : g->text;
 }
 
-static hd_layout_dir_t seg_dir(const hd_segment_t *g)
+static hd_dir_t seg_dir(const hd_segment_t *g)
 {
-    if (g->dir == HD_DIR_LTR || g->dir == HD_DIR_RTL) return (hd_layout_dir_t)g->dir;
-    return detect_dir(g->type == HD_SEG_LIVE ? g->text : seg_str(g));
+    if (g->dir == HD_DIR_LTR || g->dir == HD_DIR_RTL) return (hd_dir_t)g->dir;
+    return lay_dir(g->type == HD_SEG_LIVE ? g->text : seg_str(g));
 }
 
-/* Largest scale in [h/7 .. 1] at which `s` fits `aw`; 1 if none. */
-static unsigned fit_scale(const hd_segment_t *g, const char *s, hd_layout_dir_t dir)
+typedef struct {
+    const hd_font_t *font;
+    hd_dir_t dir;
+    unsigned scale;
+    int tw, th;
+    unsigned bm_w;       /* page width (row-major) or column count (column-major) */
+    size_t bm_len;
+    int column_major;
+    uint8_t fx;
+} geo_t;
+
+/* Largest scale in [h/th .. 1] at which `s` fits the area width; 1 if none. */
+static unsigned fit_scale(const hd_segment_t *g, const hd_font_t *f, const char *s, hd_dir_t dir)
 {
-    unsigned sc = g->h / 7u;
+    unsigned sc = g->h / f->height;
+    int w, h;
     for (; sc > 1; sc--)
-        if (lay_width(g->font, s, sc, dir) <= g->w) return sc;
+        if (lay_measure(g, f, s, dir, sc, &w, &h) == HD_OK && w <= g->w) return sc;
     return 1;
 }
 
 /* LIVE auto scale: fit the template with the value slot filled by '0' x vwidth (default 4). */
-static unsigned live_scale(const hd_segment_t *g, hd_layout_dir_t dir)
+static unsigned live_scale(const hd_segment_t *g, const hd_font_t *f, hd_dir_t dir)
 {
     char tmp[96];
     const char *slot = strstr(g->text, "{}");
@@ -294,37 +269,50 @@ static unsigned live_scale(const hd_segment_t *g, hd_layout_dir_t dir)
     memset(tmp + pre, '0', vw);
     if (suf) memcpy(tmp + pre + vw, slot + 2, suf);
     tmp[pre + vw + suf] = 0;
-    return fit_scale(g, tmp, dir);
+    return fit_scale(g, f, tmp, dir);
 }
 
-static unsigned seg_scale(const hd_segment_t *g, hd_layout_dir_t dir)
+/* Font + scale. Explicit font: scale defaults to 1. Auto font: the classic 5x7
+ * (scaled up to fit the area) when it covers the text, else hd_font_fit(). */
+static int seg_font(const hd_segment_t *g, hd_dir_t dir, const hd_font_t **font, unsigned *scale)
 {
-    if (g->font) return g->scale ? g->scale : 1u;
-    if (g->scale) return g->scale;
-    if (g->type == HD_SEG_SCROLL) return g->h / 7u ? g->h / 7u : 1u;
-    if (g->type == HD_SEG_LIVE) return live_scale(g, dir);
-    return fit_scale(g, seg_str(g), dir);
+    const char *s = g->type == HD_SEG_LIVE ? g->text : seg_str(g);
+    const hd_font_t *f = g->font;
+    unsigned sc = g->scale;
+    if (!f) {
+        int arabic = g->type == HD_SEG_LIVE && (g->vflags & HD_VF_ARABIC_DIGITS);
+        if (hd_font_covers(&hd_font_5x7, s) && !arabic) {
+            f = &hd_font_5x7;
+            if (!sc) {
+                if (g->type == HD_SEG_SCROLL) sc = g->h / f->height ? g->h / f->height : 1u;
+                else if (g->type == HD_SEG_LIVE) sc = live_scale(g, f, dir);
+                else sc = fit_scale(g, f, s, dir);
+            }
+        } else {
+            unsigned fs = 0;
+            f = hd_font_fit(g->h, arabic ? "\xD9\xA0" : s, &fs);
+            if (!f) return HD_ERR_ARG;
+            if (!sc) sc = fs ? fs : 1u;
+        }
+    }
+    if (!sc) sc = 1;
+    *font = f; *scale = sc;
+    return HD_OK;
 }
 
-typedef struct {
-    hd_layout_dir_t dir;
-    unsigned scale, tw, th;
-    unsigned bm_w;       /* page width (row-major) or column count (column-major) */
-    size_t bm_len;
-    int column_major;
-    uint8_t fx;
-} geo_t;
-
-static void seg_geo(const hd_segment_t *g, geo_t *o)
+static int seg_geo(const hd_segment_t *g, geo_t *o)
 {
     const char *s = seg_str(g);
+    int r;
     o->dir = seg_dir(g);
-    o->scale = seg_scale(g, o->dir);
-    o->tw = lay_width(g->font, s, o->scale, o->dir);
-    o->th = lay_height(g->font, o->scale);
+    r = seg_font(g, o->dir, &o->font, &o->scale);
+    if (r != HD_OK) return r;
+    r = lay_measure(g, o->font, s, o->dir, o->scale, &o->tw, &o->th);
+    if (r != HD_OK) return r;
+    if (o->tw < 0) o->tw = 0;
     if (g->type == HD_SEG_SCROLL) {
         o->column_major = 1;
-        o->bm_w = o->tw + 1;
+        o->bm_w = (unsigned)o->tw + 1;
         o->bm_len = (size_t)round_up(g->h, 32) / 8 * o->bm_w;
         o->fx = g->scroll_right ? 203 : HD_FX_MARQUEE_LEFT;
     } else {
@@ -333,6 +321,7 @@ static void seg_geo(const hd_segment_t *g, geo_t *o)
         o->bm_len = (size_t)o->bm_w / 8 * g->h;
         o->fx = g->blink ? HD_FX_FLICKER : g->effect;
     }
+    return HD_OK;
 }
 
 /* ---- validation ------------------------------------------------------------------------ */
@@ -373,11 +362,9 @@ int hd_layout_validate(hd_layout_t *l)
         } else if (g->buf) {
             if (strlen(g->text) + 1 > g->buf_cap) return fail(l, (int)i, "text longer than buf");
         }
-        if (g->font == NULL && g->scale && 7u * g->scale > g->h) return fail(l, (int)i, "font taller than area");
-        if (g->font == NULL && !g->scale && g->h < 7) return fail(l, (int)i, "area shorter than the 7 px font");
-        seg_geo(g, &geo);
-        if (geo.th > g->h) return fail(l, (int)i, "font taller than area");
-        if (g->type == HD_SEG_FIXED && geo.tw > g->w) return fail(l, (int)i, "fixed text wider than area (use SCROLL)");
+        if (seg_geo(g, &geo) != HD_OK) return fail(l, (int)i, "no font fits the area / text too long to render");
+        if (geo.th > (int)g->h) return fail(l, (int)i, "font taller than area");
+        if (g->type == HD_SEG_FIXED && geo.tw > (int)g->w) return fail(l, (int)i, "fixed text wider than area (use SCROLL)");
     }
     return HD_OK;
 }
@@ -452,7 +439,7 @@ int hd_layout_render(hd_layout_t *l, uint8_t *out, size_t cap)
     hp_len = 60u + 8u * l->n;
     total = HC_LEN + hp_len;
     for (i = 0; i < l->n; i++) {
-        seg_geo(&l->seg[i], &geo[i]);
+        seg_geo(&l->seg[i], &geo[i]);   /* validated above */
         total += AREA_FIXED + geo[i].bm_len;
     }
     if (cap < total) return HD_ERR_BUF;
@@ -476,9 +463,10 @@ int hd_layout_render(hd_layout_t *l, uint8_t *out, size_t cap)
         const geo_t *o = &geo[i];
         uint8_t *ha = hp + area_off, *it = ha + 41, *bm = it + 29;
         hd_canvas_t cv;
+        hd_text_style_t st;
         unsigned shift = g->x % 32u, off, content;
-        int ty = (int)(g->h - o->th) / 2, last;
-        hd_layout_dir_t dir = o->dir;
+        int ty = ((int)g->h - o->th) / 2, last;
+        hd_dir_t dir = o->dir;
         int rtl = dir == HD_DIR_RTL;
 
         put32(hp + 60 + 4 * i, (uint32_t)area_off);
@@ -494,13 +482,14 @@ int hd_layout_render(hd_layout_t *l, uint8_t *out, size_t cap)
             r = hd_canvas_init(&cv, bm, o->bm_len, (uint16_t)o->bm_w, g->h, 0);
         if (r != HD_OK) return r;
 
+        st.dir = dir; st.scale = (uint8_t)o->scale; st.marks = g->marks;
         if (o->column_major) {
-            lay_draw(&cv, g->font, 0, ty, seg_str(g), o->scale, dir);
+            hd_text_draw_ex(&cv, o->font, seg_str(g), HD_TEXT_NUL, 0, ty, &st);
         } else {
             unsigned align = g->align == HD_ALIGN_START ? (rtl ? HD_ALIGN_RIGHT : HD_ALIGN_LEFT) : g->align;
             off = 0;
-            if (o->tw < g->w) off = align == HD_ALIGN_CENTER ? (g->w - o->tw) / 2 : align == HD_ALIGN_RIGHT ? g->w - o->tw : 0;
-            lay_draw(&cv, g->font, (int)(shift + off), ty, seg_str(g), o->scale, dir);
+            if (o->tw < (int)g->w) off = align == HD_ALIGN_CENTER ? (g->w - (unsigned)o->tw) / 2 : align == HD_ALIGN_RIGHT ? g->w - (unsigned)o->tw : 0;
+            hd_text_draw_ex(&cv, o->font, seg_str(g), HD_TEXT_NUL, (int)(shift + off), ty, &st);
         }
         last = last_lit(&cv);
         content = last < 0 ? 0u : (unsigned)last;
