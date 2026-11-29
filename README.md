@@ -15,6 +15,7 @@ the core, caller-supplied buffers, I/O through a small transport struct.
 | Discovery (UDP broadcast, GET_PARAMETERS) | `hd_discover` | per spec; reply layout partly inferred |
 | Device info (size, model, firmware, name) | `hd_get_info`, `hd_guid_model` | model-in-reply INFERRED |
 | Send text to an area (static, or scrolling marquee) | `hd_send_text`, `hd_text_build_file`, `hd_upload_file` | file layout from LedArt; never run on a card |
+| UTF-8 text, Arabic shaping, RTL/bidi, fonts 7/8/12/16 px | `hd_text_draw`, `hd_text_measure`, `hd_font_fit` | host-tested (golden bitmaps); see "Arabic, RTL and fonts" |
 | Brightness 0..100 % | `hd_set_brightness` | per spec |
 | Screen on/off | `hd_screen_power` | per spec |
 | Time sync | `hd_set_time` | per spec (LedArt 14-byte form) |
@@ -22,17 +23,19 @@ the core, caller-supplied buffers, I/O through a small transport struct.
 | Reboot | `hd_reboot` | **unverified**: meaning of `type` unknown |
 
 Not implemented: HD7 session protocol (newer firmware), device lock/password, power schedule,
-Chinese/UTF-8 text (built-in font is ASCII 5x7), colour (single colour only), `.hds` P10 scan setup.
+CJK text (no CJK font shipped; make one with `tools/gen_font.py`), colour (single colour only), `.hds` P10 scan setup.
 
 ## Layout
 
 ```
-include/huidu/   hd_transport.h  hd_proto.h  hd_text.h  hd_client.h
-src/             hd_proto.c (framing/payloads, pure)  hd_text.c + hd_font5x7.c (canvas, program file)
+include/huidu/   hd_transport.h  hd_proto.h  hd_text.h  hd_client.h  hd_canvas.h  hd_font.h  hd_render.h
+src/             hd_proto.c (framing/payloads, pure)  hd_text.c (canvas, program file)
                  hd_client.c (session over hd_transport_t)
+                 hd_utf8.c hd_shape.c hd_bidi.c hd_render.c hd_font.c hd_unidata.c (generated)
+src/fonts/       generated fonts (sources and licences: fonts/README.md)
 ports/posix/     sockets port + hdctl CLI          ports/esp-idf/  lwIP port
 tests/           unit tests (vector driven), fake card
-tools/           fake_device.py (UDP fake card), e2e_udp.py
+tools/           fake_device.py (UDP fake card), e2e_udp.py, gen_font.py + gen_fonts.sh, gen_unicode_tables.py
 examples/esp32/  ESP-IDF project
 docs/            PROTOCOL.md, vectors/ (protocol truth), HARDWARE.md
 ```
@@ -79,6 +82,51 @@ if (hd_discover(&c, &dev, 1, 2000) == 1) {
 Memory: `work` holds the whole program file: 233 B for 32x16 static text, ~4 B per text column for a scrolling
 marquee. Other targets: implement the four callbacks of `hd_transport_t` (`send`, `recv`, `now_ms`, optional
 `set_peer`, `sleep_ms`).
+
+## Arabic, RTL and fonts
+
+The card only shows pixels, so all text work happens in the library, in this order: UTF-8 decode
+(malformed bytes become U+FFFD) -> Arabic shaping -> bidi reordering -> glyph drawing.
+
+```c
+#include "huidu/hd_render.h"
+static uint8_t bits[64 * 16 / 8];
+hd_canvas_t cv;
+int w, h;
+hd_canvas_init(&cv, bits, sizeof bits, 64, 16, 0);
+hd_text_measure(&hd_font_unifont16, "Temp 25° الحرارة", HD_DIR_AUTO, &w, &h);
+hd_text_draw(&cv, &hd_font_unifont16, "Temp 25° الحرارة", 64 - w, 0, HD_DIR_AUTO); // right-aligned
+
+// or let hd_send_text pick: Arabic text on a 16 px area -> 16 px Unifont, 32 px -> Unifont x2
+hd_text_opts_t o; hd_text_opts_default(&o, 64, 16);
+hd_send_text(&c, &o, "أهلا وسهلا", work, sizeof work);   // o.font / o.font_size / o.dir / o.marks to override
+```
+
+Preview without a card: `build/hdrender [-f 7|8|12|16] [-d rtl] [-m] "سلام"` prints the bitmap as ASCII art.
+
+- **Fonts** (`hd_font.h`): `hd_font_5x7` (ASCII), `hd_font_latin8` (Latin-1), `hd_font_arabic12` and
+  `hd_font_unifont16` (Latin-1 + Arabic; 16 px fills a P10). Pick one directly, by size class
+  (`hd_font_by_size(HD_FONT_12)`), or with `hd_font_fit(area_h, text, &scale)`, which takes the largest
+  font x integer scale that fits and covers the text. Plain ASCII text keeps the old 5x7 look in
+  `hd_text_build_file` unless a font is set. Make other sizes/subsets with `tools/gen_font.py`
+  (`fonts/README.md`; sources and licences: Unifont and Noto under SIL OFL 1.1, Spleen BSD-2).
+- **Shaping**: isolated/initial/medial/final forms from a joining-type table (Arabic Presentation
+  Forms-B, plus Forms-A for Persian/Urdu پ چ ژ ڤ ک گ ں ھ ہ ی ے), mandatory lam-alef ligatures,
+  tatweel, ZWJ/ZWNJ. Harakat are dropped by default (`HD_MARKS_DROP`) or drawn zero-width over the
+  previous letter (`HD_MARKS_DRAW`). Static tables of under 1 KB; no HarfBuzz, which is far too big for
+  an ESP32 and not needed for bitmap fonts with presentation forms. Not done: optional ligatures,
+  mark stacking or positioning beyond "centred above/below", letters outside the tables (drawn isolated).
+- **Bidi**: a *simplified* UAX #9 for one line: weak/neutral/implicit rules (W1-W7, N1-N2, I1-I2),
+  trailing whitespace, reversal, marks after their base and mirrored brackets. Base direction is
+  the first strong letter (`HD_DIR_AUTO`) or forced (`HD_DIR_LTR`/`HD_DIR_RTL`). Latin words and digits
+  stay left-to-right inside Arabic. Not supported: explicit embeddings/isolates (LRE, RLI, ...,
+  ignored), bracket-pair resolution (N0), several paragraphs. As in the full algorithm, an ET sign after
+  an Arabic-context number becomes neutral ("الحرارة 25°" shows °25).
+- **Limits**: text that needs shaping/bidi is processed in a stack buffer of `HD_TEXT_MAX_CHARS`
+  (default 160) codepoints, about 6 B of stack each (`-DHD_TEXT_MAX_CHARS=n` to change); longer text
+  returns `HD_ERR_BUF`. Plain LTR text is streamed and has no limit. All fonts together are about 30 KB
+  of flash; only the fonts you reference are linked, except that `hd_font_fit`/`hd_text_build_file`
+  (auto mode) pull in all four.
 
 ## ESP-IDF
 
