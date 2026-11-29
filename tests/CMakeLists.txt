@@ -56,6 +56,7 @@ endfunction()
 hd_test(test_proto)
 hd_test(test_client)
 hd_test(test_text)
+hd_test(test_layout)
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
