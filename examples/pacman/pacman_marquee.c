@@ -6,20 +6,16 @@
 
 #define SPR 14
 #define SPR_Y 1
-#define DOT_Y 7
 
-/* Same 14x13 sprites as pacman.c (bit13 = left pixel). */
-static const uint16_t PAC_CLOSED[SPR] = {
-    0x0ffc, 0x1ffe, 0x3fff, 0x3fff, 0x3fff, 0x3fff, 0x3fff,
-    0x3fff, 0x3fff, 0x3fff, 0x3fff, 0x1ffe, 0x0ffc, 0x0000
-};
+/* 14x13 sprites. bit13 = left pixel in the stored rows. */
 static const uint16_t PAC_OPEN[SPR] = {
     0x0ffc, 0x1ff8, 0x3fe0, 0x3f80, 0x3e00, 0x3c00, 0x3800,
     0x3c00, 0x3e00, 0x3f80, 0x3fe0, 0x1ff8, 0x0ffc, 0x0000
 };
+/* Capsule ghost with two eyes, wavy hem — not another circle. */
 static const uint16_t GHOST[SPR] = {
-    0x0ffc, 0x1ffe, 0x3fff, 0x339f, 0x339f, 0x3fff, 0x3fff,
-    0x3fff, 0x3fff, 0x3fff, 0x3bbb, 0x3333, 0x2222, 0x0000
+    0x07e0, 0x0ff0, 0x1ff8, 0x1ff8, 0x399c, 0x399c, 0x1ff8,
+    0x1ff8, 0x1ff8, 0x1ff8, 0x1ff8, 0x1b6c, 0x1248, 0x0000
 };
 
 static void blit(hd_canvas_t *c, int ox, int oy, const uint16_t *rows, int flip)
@@ -34,12 +30,13 @@ static void blit(hd_canvas_t *c, int ox, int oy, const uint16_t *rows, int flip)
     }
 }
 
-static void dots(hd_canvas_t *c, int x)
+/* 3x3 pellet, reads as a point on 16-px P10. */
+static void pellet(hd_canvas_t *c, int x, int y)
 {
-    hd_canvas_set(c, x, DOT_Y);
-    hd_canvas_set(c, x + 1, DOT_Y);
-    hd_canvas_set(c, x, DOT_Y + 1);
-    hd_canvas_set(c, x + 1, DOT_Y + 1);
+    int dx, dy;
+    for (dy = 0; dy < 3; dy++)
+        for (dx = 0; dx < 3; dx++)
+            hd_canvas_set(c, x + dx, y + dy);
 }
 
 int pm_marquee_build(uint8_t *out, size_t cap)
@@ -47,26 +44,26 @@ int pm_marquee_build(uint8_t *out, size_t cap)
     hd_canvas_t cv;
     hd_program_t p;
     unsigned u;
-    int r;
+    int r, i;
 
     if (!out) return HD_ERR_ARG;
     if (cap < HD_FILE_OVERHEAD + PM_MQ_BM) return HD_ERR_BUF;
 
-    /* Column-major, height 32: card 202 slider. Face left (marquee-left = run left). */
+    /* Marquee-left: scene runs left. Mouth on the left. Ghost behind (to the right). */
     r = hd_canvas_init(&cv, out + HD_FILE_OVERHEAD, cap - HD_FILE_OVERHEAD,
                        (uint16_t)PM_MQ_COLS, (uint16_t)PM_MQ_H32, 1);
     if (r != HD_OK) return r;
 
     for (u = 0; u < PM_MQ_UNITS; u++) {
         int base = (int)(u * PM_MQ_UNIT);
-        /* flip=1: mouth on the left. Ghost at the right of the unit = behind. */
-        blit(&cv, base + 0, SPR_Y, PAC_OPEN, 1);
-        dots(&cv, base + 16);
-        blit(&cv, base + 20, SPR_Y, PAC_CLOSED, 1);
-        dots(&cv, base + 36);
-        blit(&cv, base + 40, SPR_Y, PAC_OPEN, 1);
-        dots(&cv, base + 56);
-        blit(&cv, base + 58, SPR_Y, GHOST, 1);
+        /* Pellets in front of Pac-Man (left side). */
+        for (i = 0; i < 6; i++)
+            pellet(&cv, base + 6 + i * 8, 7);
+        /* One Pac-Man, mouth facing the pellets. */
+        blit(&cv, base + 54, SPR_Y, PAC_OPEN, 1);
+        /* Gap, then one ghost chasing. */
+        blit(&cv, base + 88, SPR_Y, GHOST, 1);
+        /* columns 102..127 stay empty so the loop does not pack scenes. */
     }
 
     memset(&p, 0, sizeof p);
