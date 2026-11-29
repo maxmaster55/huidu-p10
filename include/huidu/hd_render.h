@@ -39,6 +39,7 @@ typedef struct {
     hd_dir_t dir;   /* base direction, default HD_DIR_AUTO */
     uint8_t scale;  /* integer pixel scale, 0 or 1 = native */
     uint8_t marks;  /* HD_MARKS_*, default HD_MARKS_DROP */
+    uint8_t x_pct;  /* horizontal squeeze, 100 = native, 70 = 30% narrower; 0 = 100 */
 } hd_text_style_t;
 
 void hd_text_style_default(hd_text_style_t *s);

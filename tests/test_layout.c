@@ -114,7 +114,7 @@ static void test_render_matches_text_api(void)
     hd_text_opts_t o;
     printf("  single segment == hd_text_build_file (byte-exact)\n");
     s[0] = hd_seg_fixed(0, 0, 32, 16, "HI");
-    s[0].align = HD_ALIGN_CENTER;
+    s[0].align = HD_ALIGN_CENTER; s[0].speed = 10;
     CHECK_EQ(hd_layout_init(&l, 32, 16, s, 1, WORK, sizeof WORK), HD_OK);
     n = hd_layout_render(&l, WORK, sizeof WORK);
     hd_text_opts_default(&o, 32, 16);
@@ -122,14 +122,14 @@ static void test_render_matches_text_api(void)
     CHECK_EQ(n, 233); CHECK_EQ(rn, 233);
     CHECK_MEM(WORK, ref, 233);
     /* marquee */
-    s[0] = hd_seg_scroll(0, 0, 32, 16, "HELLO WORLD");
+    s[0] = hd_seg_scroll(0, 0, 32, 16, "HELLO WORLD"); s[0].speed = 10;
     CHECK_EQ(hd_layout_init(&l, 32, 16, s, 1, WORK, sizeof WORK), HD_OK);
     n = hd_layout_render(&l, WORK, sizeof WORK);
     rn = hd_text_build_file(ref, sizeof ref, &o, "HELLO WORLD");
     CHECK(n > 0); CHECK_EQ(n, rn);
     CHECK_MEM(WORK, ref, (size_t)rn);
     /* x offset inside a 64 px chain: page shifted by x % 32 */
-    s[0] = hd_seg_fixed(40, 0, 24, 16, "A"); s[0].align = HD_ALIGN_CENTER;
+    s[0] = hd_seg_fixed(40, 0, 24, 16, "A"); s[0].align = HD_ALIGN_CENTER; s[0].speed = 10;
     CHECK_EQ(hd_layout_init(&l, 64, 16, s, 1, WORK, sizeof WORK), HD_OK);
     n = hd_layout_render(&l, WORK, sizeof WORK);
     hd_text_opts_default(&o, 64, 16); o.x = 40; o.w = 24;
@@ -399,7 +399,7 @@ static void test_arabic(void)
     /* same file as the single-text API with the same text */
     {
         hd_text_opts_t o;
-        s[0].align = HD_ALIGN_CENTER;
+        s[0].align = HD_ALIGN_CENTER; s[0].speed = 10;
         n = hd_layout_render(&l, WORK, sizeof WORK);
         hd_text_opts_default(&o, 64, 16);
         rn = hd_text_build_file(ref, sizeof ref, &o, "\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85");

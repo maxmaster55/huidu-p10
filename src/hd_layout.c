@@ -18,6 +18,7 @@ static int lay_measure(const hd_segment_t *g, const hd_font_t *f, const char *s,
     hd_text_style_t st;
     hd_text_style_default(&st);
     st.dir = dir; st.scale = (uint8_t)scale; st.marks = g->marks;
+    st.x_pct = g->x_pct ? g->x_pct : 100;
     return hd_text_measure_ex(f, s, HD_TEXT_NUL, &st, w, h);
 }
 
@@ -312,9 +313,13 @@ static int seg_geo(const hd_segment_t *g, geo_t *o)
     if (o->tw < 0) o->tw = 0;
     if (g->type == HD_SEG_SCROLL) {
         o->column_major = 1;
-        o->bm_w = (unsigned)o->tw + 1;
+        o->bm_w = (unsigned)o->tw + 1u + g->scroll_pad;
         o->bm_len = (size_t)round_up(g->h, 32) / 8 * o->bm_w;
-        o->fx = g->scroll_right ? 203 : HD_FX_MARQUEE_LEFT;
+        {
+            int right = (o->dir == HD_DIR_RTL);
+            if (g->scroll_right) right = !right;
+            o->fx = right ? 203 : HD_FX_MARQUEE_LEFT;
+        }
     } else {
         o->column_major = 0;
         o->bm_w = round_up((unsigned)g->w + g->x % 32u, 32);
@@ -483,6 +488,7 @@ int hd_layout_render(hd_layout_t *l, uint8_t *out, size_t cap)
         if (r != HD_OK) return r;
 
         st.dir = dir; st.scale = (uint8_t)o->scale; st.marks = g->marks;
+        st.x_pct = g->x_pct ? g->x_pct : 100;
         if (o->column_major) {
             hd_text_draw_ex(&cv, o->font, seg_str(g), HD_TEXT_NUL, 0, ty, &st);
         } else {
@@ -503,7 +509,7 @@ int hd_layout_render(hd_layout_t *l, uint8_t *out, size_t cap)
         put32(it + 11, (uint32_t)o->bm_len); put32(it + 15, 29);
         it[19] = 0; put16(it + 20, content);
         it[22] = o->fx; it[23] = 201;
-        put16(it + 24, g->speed ? g->speed : 10u);
+        put16(it + 24, g->speed ? g->speed : 13u);
         it[26] = g->hold_s ? g->hold_s : 3;
         put16(it + 27, 0);
         area_off += AREA_FIXED + o->bm_len;

@@ -26,12 +26,19 @@ typedef enum { HD_ALIGN_START = 0, HD_ALIGN_LEFT, HD_ALIGN_CENTER, HD_ALIGN_RIGH
 #define HD_VF_ARABIC_DIGITS 0x02 /* digits 0-9 -> U+0660..U+0669 (needs a font with them) */
 
 #define HD_FX_FLICKER 34         /* effect code used by .blink (PROTOCOL.md 7.7) */
+/* HD-W2: item speed is a delay. ms per column = speed * 4 (speed 0 → 10). */
+#define HD_SCROLL_MS_PER_SPEED 4u
+static inline uint32_t hd_scroll_step_ms(uint16_t speed)
+{ return (uint32_t)(speed ? speed : 10u) * HD_SCROLL_MS_PER_SPEED; }
+static inline uint32_t hd_scroll_offscreen_ms(uint16_t speed, int text_w)
+{ int c = text_w > 0 ? text_w : 1; return (uint32_t)c * hd_scroll_step_ms(speed); }
 
 typedef struct hd_segment {
     hd_seg_type_t type;
     uint16_t x, y, w, h;         /* area on the (chained) panel, pixels; areas must not overlap */
     const hd_font_t *font;       /* NULL = auto: 5x7 if it covers the text, else hd_font_fit() */
     uint8_t scale;               /* integer pixel scale; 0 = auto (see docs/LAYOUT.md) */
+    uint8_t x_pct;               /* 70 = 30% narrower; 0 or 100 = native */
     const char *text;            /* FIXED/SCROLL: UTF-8 text; LIVE: template with one "{}" slot */
     char *buf;                   /* LIVE: required, receives the formatted text.
                                   * FIXED/SCROLL: optional; if set text is copied in and
@@ -43,7 +50,8 @@ typedef struct hd_segment {
     uint8_t blink;               /* 1 = flicker effect (FIXED, LIVE) */
     uint8_t effect;              /* FIXED/LIVE: raw effect code, 0 static (not 202/203) */
     uint8_t scroll_right;        /* SCROLL: 1 = continuous right (203), else left (202) */
-    uint16_t speed;              /* card speed units, 0 = 10 (smaller = faster, INFERRED) */
+    uint16_t speed;              /* card speed units, 0 = 10 (smaller = faster, verified HD-W2) */
+    uint16_t scroll_pad;         /* extra blank columns after the text (0 = none) */
     uint8_t loops;               /* SCROLL: play count per program cycle, 0 = 1 (INFERRED) */
     uint8_t hold_s;              /* hold time, 0 = 3 */
     uint8_t vwidth;              /* LIVE: min. number width (right aligned), 0 = natural */

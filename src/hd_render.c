@@ -14,12 +14,13 @@ void hd_text_style_default(hd_text_style_t *s)
     s->dir = HD_DIR_AUTO;
     s->scale = 1;
     s->marks = HD_MARKS_DROP;
+    s->x_pct = 100;
 }
 
 typedef struct {
     const hd_font_t *f;
     hd_canvas_t *c;       /* NULL when only measuring */
-    int x, y, scale;
+    int x, y, scale, x_pct;
     int pen, center, tsb; /* font pixels */
     int has_base;
 } pen_t;
@@ -27,10 +28,13 @@ typedef struct {
 static void blit(pen_t *p, const hd_glyph_t *g, int gx)
 {
     unsigned row, col;
-    int s = p->scale, dx, dy;
+    int s = p->scale, dx, dy, dw, src;
+    dw = ((int)g->w * p->x_pct + 50) / 100;
+    if (dw < 1 && g->w) dw = 1;
     for (row = 0; row < g->h; row++)
-        for (col = 0; col < g->w; col++) {
-            if (!hd_glyph_pixel(p->f, g, col, row)) continue;
+        for (col = 0; col < (unsigned)dw; col++) {
+            src = dw ? (int)col * (int)g->w / dw : 0;
+            if (!hd_glyph_pixel(p->f, g, (unsigned)src, row)) continue;
             for (dy = 0; dy < s; dy++)
                 for (dx = 0; dx < s; dx++)
                     hd_canvas_set(p->c, p->x + (gx + (int)col) * s + dx, p->y + (g->y + (int)row) * s + dy);
@@ -47,15 +51,24 @@ static void emit(pen_t *p, uint32_t cp)
         g = hd_font_glyph_or_fallback(p->f, cp);
         if (!g) return;
     }
-    if (g->adv == 0) {                                /* combining mark over the last base */
-        if (p->c && p->has_base) blit(p, g, p->center + g->x);
-        return;
+    {
+        int xp = p->x_pct, adv, gx, cx;
+        adv = ((int)g->adv * xp + 50) / 100;
+        gx = ((int)g->x * xp + 50) / 100;
+        cx = g->w ? gx + (((int)g->w * xp + 50) / 100) / 2 : adv / 2;
+        if (g->adv == 0) {                            /* combining mark over the last base */
+            if (p->c && p->has_base) blit(p, g, p->center + gx);
+            return;
+        }
+        if (p->c) blit(p, g, p->pen + gx);
+        p->center = p->pen + cx;
+        {
+            int dw = ((int)g->w * xp + 50) / 100;
+            p->tsb = (g->w && gx + dw < adv) ? adv - (gx + dw) : 0;
+        }
+        p->has_base = 1;
+        p->pen += adv;
     }
-    if (p->c) blit(p, g, p->pen + g->x);
-    p->center = p->pen + (g->w ? g->x + g->w / 2 : g->adv / 2);
-    p->tsb = (g->w && g->x + g->w < g->adv) ? g->adv - (g->x + g->w) : 0;
-    p->has_base = 1;
-    p->pen += g->adv;
 }
 
 /* Text that bidi or shaping can change (RTL/Arabic content). */
@@ -82,6 +95,7 @@ static int run(const hd_font_t *f, const char *s, size_t len, const hd_text_styl
     memset(&p, 0, sizeof p);
     p.f = f; p.c = c; p.x = x; p.y = y;
     p.scale = st->scale ? st->scale : 1;
+    p.x_pct = st->x_pct ? st->x_pct : 100;
 
     simple = st->dir != HD_DIR_RTL;
     for (pos = 0; simple && pos < len && s[pos];) {

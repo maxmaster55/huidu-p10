@@ -4,9 +4,10 @@ Portable **C99** library for controlling Huidu LED controller cards (target: **H
 single colour, over Wi-Fi/UDP 6101). Built for ESP32 / embedded controllers: no `malloc`, no OS calls in
 the core, caller-supplied buffers, I/O through a small transport struct.
 
-> **Status: hardware-untested.** The protocol was reverse-engineered statically from the Huidu LedArt app and
-> HD2018 (see `docs/PROTOCOL.md`, with VERIFIED / INFERRED tags). No packet has been checked against a real
-> card. Everything below is verified only against byte vectors (`docs/vectors/`) and a fake card.
+> **Status:** protocol from LedArt + HD2018 (`docs/PROTOCOL.md`). **Live on an HD-W2 V7** (model 145, 96×16,
+> firmware `HD_W2_0 V5.02.33`): discovery, program upload, Arabic RTL marquee (effect 203), live value updates.
+> Defaults: speed **13**, Arabic scrolls **right**, 16 px Unifont, wait `text_width × speed × 4 ms` before
+> re-uploading a scrolling line so the previous text can leave the screen.
 
 ## Features
 
