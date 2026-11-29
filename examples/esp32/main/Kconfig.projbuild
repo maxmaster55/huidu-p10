@@ -11,4 +11,14 @@ menu "Huidu example"
     config HD_CARD_IP
         string "Card IP (empty = broadcast discovery)"
         default ""
+    config HD_DEMO_LAYOUT
+        bool "Run the layout demo (title + scrolling text + live value) instead of one text"
+        default y
+    config HD_SCROLL_TEXT
+        string "Scrolling message (layout demo, panels >= 64 px wide)"
+        default "Hello from ESP32"
+    config HD_UPDATE_SECONDS
+        int "Seconds between live value updates (layout demo)"
+        default 3
+        range 1 3600
 endmenu

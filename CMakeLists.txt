@@ -3,7 +3,8 @@ cmake_minimum_required(VERSION 3.16)
 set(HD_CORE_SRCS src/hd_proto.c src/hd_text.c src/hd_client.c
     src/hd_utf8.c src/hd_unidata.c src/hd_shape.c src/hd_bidi.c src/hd_render.c
     src/hd_font.c src/hd_font5x7.c
-    src/fonts/hd_font_latin8.c src/fonts/hd_font_arabic12.c src/fonts/hd_font_unifont16.c)
+    src/fonts/hd_font_latin8.c src/fonts/hd_font_arabic12.c src/fonts/hd_font_unifont16.c
+    src/hd_layout.c)
 
 if(ESP_PLATFORM)
     # ESP-IDF component build

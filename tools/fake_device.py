@@ -34,30 +34,41 @@ def build_reply(guid: bytes, cmd: int, status: int, msg_id: int, payload: bytes)
 
 
 def parse_program(d: bytes) -> dict:
-    """Walk HC -> HP -> HA -> text item (docs/PROTOCOL.md 7.2-7.5), validating offsets."""
+    """Walk HC -> HP -> HA* -> text item (docs/PROTOCOL.md 7.2-7.5), validating offsets.
+    Returns the first area's fields at top level plus "areas" (all areas, in order)."""
     assert d[:2] == b"HC" and d[2] == 27, "HC header"
     nprog = struct.unpack(">H", d[3:5])[0]
     assert nprog == 1
     po = struct.unpack(">I", d[27:31])[0]
     hp = d[po:]
     assert hp[:2] == b"HP" and struct.unpack(">H", hp[2:4])[0] == 59, "HP header"
-    assert hp[4] == 1
-    ao = struct.unpack(">I", hp[60:64])[0]
-    ha = hp[ao:]
-    assert ha[:2] == b"HA" and struct.unpack(">H", ha[2:4])[0] == 37, "HA header"
-    x, y, w, h, nitems = struct.unpack(">HHHHH", ha[4:14])
-    assert nitems == 1
-    io = struct.unpack(">I", ha[37:41])[0]
-    it = ha[io:]
-    hdr_len, itype, pages = struct.unpack(">HBH", it[:5])
-    assert hdr_len == 22 and itype == 0x30
-    total, full_hdr = struct.unpack(">II", it[11:19])
-    assert full_hdr == 27 + 2 * pages
-    content_w, effect = struct.unpack(">HB", it[20:23])
-    bitmap = it[full_hdr:full_hdr + total]
-    assert len(bitmap) == total and po + ao + io + full_hdr + total == len(d), "length bookkeeping"
-    return {"area": (x, y, w, h), "pages": pages, "effect": effect, "content_w": content_w,
-            "bitmap": bitmap, "bitmap_len": total}
+    nareas = hp[4]
+    assert nareas >= 1
+    areas = []
+    end = 0
+    for i in range(nareas):
+        ao = struct.unpack(">I", hp[60 + 4 * i:64 + 4 * i])[0]
+        assert struct.unpack(">I", hp[60 + 4 * nareas + 4 * i:64 + 4 * nareas + 4 * i])[0] == 0xFFFFFFFF
+        ha = hp[ao:]
+        assert ha[:2] == b"HA" and struct.unpack(">H", ha[2:4])[0] == 37, "HA header"
+        x, y, w, h, nitems = struct.unpack(">HHHHH", ha[4:14])
+        assert nitems == 1
+        io = struct.unpack(">I", ha[37:41])[0]
+        it = ha[io:]
+        hdr_len, itype, pages = struct.unpack(">HBH", it[:5])
+        assert hdr_len == 22 and itype == 0x30
+        total, full_hdr = struct.unpack(">II", it[11:19])
+        assert full_hdr == 27 + 2 * pages
+        content_w, effect = struct.unpack(">HB", it[20:23])
+        bitmap = it[full_hdr:full_hdr + total]
+        assert len(bitmap) == total
+        end = max(end, po + ao + io + full_hdr + total)
+        areas.append({"area": (x, y, w, h), "pages": pages, "effect": effect, "content_w": content_w,
+                      "bitmap": bitmap, "bitmap_len": total})
+    assert end == len(d), "length bookkeeping"
+    first = dict(areas[0])
+    first["areas"] = areas
+    return first
 
 
 def page_rows(prog) -> list:

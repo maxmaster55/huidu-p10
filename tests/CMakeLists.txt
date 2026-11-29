@@ -57,6 +57,7 @@ hd_test(test_proto)
 hd_test(test_client)
 hd_test(test_text)
 hd_test(test_unicode)
+hd_test(test_layout)
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
@@ -65,3 +66,10 @@ if(Python3_FOUND)
 else()
     message(STATUS "python3 not found: e2e_udp test skipped")
 endif()
+
+# The ESP32 example's portable layout code, built and run on the host.
+add_executable(test_layout_demo test_layout_demo.c ${CMAKE_SOURCE_DIR}/examples/esp32/main/layout_demo.c)
+target_include_directories(test_layout_demo PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
+                           ${CMAKE_SOURCE_DIR}/examples/esp32/main)
+target_link_libraries(test_layout_demo PRIVATE huidu)
+add_test(NAME test_layout_demo COMMAND test_layout_demo)
