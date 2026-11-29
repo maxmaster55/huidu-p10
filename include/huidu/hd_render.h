@@ -14,6 +14,7 @@
 
 #include "huidu/hd_canvas.h"
 #include "huidu/hd_font.h"
+#include "huidu/hd_transport.h" /* HD_OK, HD_ERR_* */
 
 #ifdef __cplusplus
 extern "C" {
