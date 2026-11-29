@@ -33,6 +33,44 @@ def build_reply(guid: bytes, cmd: int, status: int, msg_id: int, payload: bytes)
     return b + struct.pack(">H", checksum(b)) + b"\xAA"
 
 
+def parse_program(d: bytes) -> dict:
+    """Walk HC -> HP -> HA -> text item (docs/PROTOCOL.md 7.2-7.5), validating offsets."""
+    assert d[:2] == b"HC" and d[2] == 27, "HC header"
+    nprog = struct.unpack(">H", d[3:5])[0]
+    assert nprog == 1
+    po = struct.unpack(">I", d[27:31])[0]
+    hp = d[po:]
+    assert hp[:2] == b"HP" and struct.unpack(">H", hp[2:4])[0] == 59, "HP header"
+    assert hp[4] == 1
+    ao = struct.unpack(">I", hp[60:64])[0]
+    ha = hp[ao:]
+    assert ha[:2] == b"HA" and struct.unpack(">H", ha[2:4])[0] == 37, "HA header"
+    x, y, w, h, nitems = struct.unpack(">HHHHH", ha[4:14])
+    assert nitems == 1
+    io = struct.unpack(">I", ha[37:41])[0]
+    it = ha[io:]
+    hdr_len, itype, pages = struct.unpack(">HBH", it[:5])
+    assert hdr_len == 22 and itype == 0x30
+    total, full_hdr = struct.unpack(">II", it[11:19])
+    assert full_hdr == 27 + 2 * pages
+    content_w, effect = struct.unpack(">HB", it[20:23])
+    bitmap = it[full_hdr:full_hdr + total]
+    assert len(bitmap) == total and po + ao + io + full_hdr + total == len(d), "length bookkeeping"
+    return {"area": (x, y, w, h), "pages": pages, "effect": effect, "content_w": content_w,
+            "bitmap": bitmap, "bitmap_len": total}
+
+
+def page_rows(prog) -> list:
+    """Row-major MSB-first page bitmap -> list of strings of '#'/'.' (static effects)."""
+    x, y, w, h = prog["area"]
+    stride = len(prog["bitmap"]) // h
+    rows = []
+    for r in range(h):
+        row = prog["bitmap"][r * stride:(r + 1) * stride]
+        rows.append("".join("#" if row[i // 8] & (0x80 >> (i % 8)) else "." for i in range(stride * 8)))
+    return rows
+
+
 class Card:
     def __init__(self):
         self.brightness_raw = 25
@@ -42,6 +80,10 @@ class Card:
         self.width, self.height = 64, 16
         self.name = b"fake-W2"
         self.firmware = b"V5.01.1300"
+        self.upload = None        # dict while a file upload is in progress
+        self.files = []           # completed uploads (bytes)
+        self.program = None       # parsed last completed upload
+        self.screen_size = None   # from SET_SCREEN_PARAMETER
 
     def get_params(self, payload: bytes) -> bytes:
         hdr = struct.unpack(">H", payload[:2])[0]
@@ -96,6 +138,38 @@ class Card:
             return 0, b""
         if cmd == 0x16:
             self.rebooted = True
+            return 0, b""
+        if cmd == 0x13:
+            if len(payload) != 66 or payload[:4] != b"HS\x00\x42": return 8, b""
+            self.screen_size = struct.unpack(">HH", payload[4:8])
+            return 0, b""
+        if cmd == 0x02:
+            if len(payload) != 5 or payload[0] != 5: return 8, b""
+            fid, n = struct.unpack(">HH", payload[1:5])
+            self.upload = {"id": fid, "n": n, "chunks": {}}
+            return 0, b""
+        if cmd == 0x03:
+            u = self.upload
+            if u is None or len(payload) < 6 or payload[0] != 5: return 8, b""
+            fid, idx = struct.unpack(">HH", payload[1:5])
+            if fid != u["id"] or idx >= u["n"]: return 8, b""
+            expect = len(u["chunks"])
+            if idx != expect: return 6, struct.pack("<H", expect)   # SERIAL_NUMBER_ERROR + resume index
+            if len(payload) - 5 > 1000: return 13, b""
+            u["chunks"][idx] = payload[5:]
+            return 0, b""
+        if cmd == 0x04:
+            u = self.upload
+            if u is None or len(payload) != 3 or struct.unpack(">H", payload[1:3])[0] != u["id"]: return 8, b""
+            if len(u["chunks"]) != u["n"]: return 13, b""
+            data = b"".join(u["chunks"][i] for i in range(u["n"]))
+            self.upload = None
+            try:
+                self.program = parse_program(data)
+            except Exception as e:      # structural error => FILE_VERIFICATION_FAILED
+                print("bad program:", e)
+                return 38, b""
+            self.files.append(data)
             return 0, b""
         return 2, b""
 

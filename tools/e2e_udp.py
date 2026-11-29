@@ -48,6 +48,26 @@ def main():
     check("time sync", rc == 0 and card.local_time is not None and card.local_time > 1.7e9, out)
     rc, out = run("reboot", "1")
     check("reboot", rc == 0 and card.rebooted, out)
+    rc, out = run("-s", "32x16", "text", "HI")
+    p = card.program
+    rows = fd.page_rows(p) if p else []
+    # independent glyph data for 'H' and 'I' (5x7 font columns, bit0 = top), drawn at scale 2
+    H, I = [0x7F, 0x08, 0x08, 0x08, 0x7F], [0x00, 0x41, 0x7F, 0x41, 0x00]
+    def glyph_rows(cols, scale=2):
+        return ["".join("#" if cols[c] & (1 << r) else "." for c in range(5) for _ in range(scale))
+                for r in range(7) for _ in range(scale)]
+    gh, gi = glyph_rows(H), glyph_rows(I)
+    ok = bool(p) and p["effect"] == 0 and p["area"] == (0, 0, 32, 16) and len(rows) == 16
+    if ok:
+        # text 22 px wide centred in 32 px => starts at x=5; glyph rows start at y=1; pitch 12 px
+        for r in range(14):
+            if rows[1 + r][5:15] != gh[r] or rows[1 + r][17:27] != gi[r]:
+                ok = False
+    check("text 'HI' uploaded and pixel-exact", rc == 0 and ok, out + "\n" + "\n".join(rows))
+    rc, out = run("text", "THE QUICK BROWN FOX")
+    check("long text becomes marquee", rc == 0 and card.program and card.program["effect"] == 202, out)
+    rc, out = run("-s", "64x16", "setsize")
+    check("set screen size", rc == 0 and card.screen_size == (64, 16), out)
     rc, out = run("bogus")
     check("bad command rejected", rc != 0, out)
 

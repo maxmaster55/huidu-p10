@@ -1,0 +1,14 @@
+menu "Huidu example"
+    config HD_WIFI_SSID
+        string "Wi-Fi SSID (the card's own AP, or your LAN)"
+        default "myssid"
+    config HD_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default "mypassword"
+    config HD_TEXT
+        string "Text to show"
+        default "Hello"
+    config HD_CARD_IP
+        string "Card IP (empty = broadcast discovery)"
+        default ""
+endmenu

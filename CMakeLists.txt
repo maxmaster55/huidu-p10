@@ -1,13 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(HD_CORE_SRCS src/hd_proto.c src/hd_client.c)
+set(HD_CORE_SRCS src/hd_proto.c src/hd_text.c src/hd_font5x7.c src/hd_client.c)
 
 if(ESP_PLATFORM)
     # ESP-IDF component build
     idf_component_register(
         SRCS ${HD_CORE_SRCS} ports/esp-idf/hd_port_esp.c
         INCLUDE_DIRS include ports/esp-idf
-        REQUIRES lwip esp_timer)
+        REQUIRES lwip esp_timer freertos)
     return()
 endif()
 

@@ -77,7 +77,7 @@ static void check_payload(const char *name, const uint8_t *pl, int len)
 
 static void test_payloads(void)
 {
-    uint8_t b[64];
+    uint8_t b[128];
     int n;
     n = hd_pl_get_params(b, sizeof b, HD_MASK_DISCOVERY, sizeof HD_MASK_DISCOVERY);
     check_payload("discover", b, n);
@@ -89,6 +89,7 @@ static void test_payloads(void)
     n = hd_pl_screen_power(b, sizeof b, 0); check_payload("screen_off", b, n);
     n = hd_pl_screen_power(b, sizeof b, 1); check_payload("screen_on", b, n);
     n = hd_pl_reboot(b, sizeof b, 1);       check_payload("reboot", b, n);
+    n = hd_pl_screen_params(b, sizeof b, 32, 16, 100, 0); check_payload("set_screen_32x16_single", b, n);
     CHECK_EQ(hd_pl_brightness(b, 14, 50), HD_ERR_BUF);
 }
 

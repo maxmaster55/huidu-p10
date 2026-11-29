@@ -70,9 +70,17 @@ static uint32_t px_now(void *ctx)
     return (uint32_t)((uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u);
 }
 
+static void px_sleep(void *ctx, uint32_t ms)
+{
+    struct timespec ts;
+    (void)ctx;
+    ts.tv_sec = (time_t)(ms / 1000); ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+    nanosleep(&ts, NULL);
+}
+
 static void fill(hd_posix_t *p, hd_transport_t *t)
 {
-    t->ctx = p; t->send = px_send; t->recv = px_recv; t->now_ms = px_now; t->set_peer = px_set_peer;
+    t->ctx = p; t->send = px_send; t->recv = px_recv; t->now_ms = px_now; t->set_peer = px_set_peer; t->sleep_ms = px_sleep;
 }
 
 static int resolve(const char *host, uint16_t port, int socktype, struct addrinfo **out)

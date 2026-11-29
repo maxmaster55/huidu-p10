@@ -35,6 +35,8 @@ typedef struct hd_transport {
     int (*set_peer)(void *ctx, const uint8_t ip[4]);
     /* Monotonic milliseconds (wraps at 2^32). */
     uint32_t (*now_ms)(void *ctx);
+    /* Optional: block for ms (used for busy back-off). NULL = no waiting. */
+    void (*sleep_ms)(void *ctx, uint32_t ms);
 } hd_transport_t;
 
 #ifdef __cplusplus

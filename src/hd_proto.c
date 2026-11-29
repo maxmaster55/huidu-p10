@@ -28,8 +28,15 @@ uint16_t hd_sum16(const uint8_t *p, size_t len)
 int hd_build_request(uint8_t *out, size_t cap, uint8_t cmd, const uint8_t *guid,
                      uint32_t msg_id, const uint8_t *payload, size_t payload_len)
 {
+    return hd_build_request2(out, cap, cmd, guid, msg_id, payload, payload_len, NULL, 0);
+}
+
+int hd_build_request2(uint8_t *out, size_t cap, uint8_t cmd, const uint8_t *guid, uint32_t msg_id,
+                      const uint8_t *p1, size_t n1, const uint8_t *p2, size_t n2)
+{
+    size_t payload_len = n1 + n2;
     size_t total = payload_len + HD_REQ_OVERHEAD;
-    if (!out || (payload_len && !payload) || total > 0xFFFFu) return HD_ERR_ARG;
+    if (!out || (n1 && !p1) || (n2 && !p2) || total > 0xFFFFu) return HD_ERR_ARG;
     if (cap < total) return HD_ERR_BUF;
     out[0] = 'H'; out[1] = 'T';
     put16(out + 2, 27);
@@ -37,7 +44,8 @@ int hd_build_request(uint8_t *out, size_t cap, uint8_t cmd, const uint8_t *guid,
     out[6] = cmd;
     if (guid) memcpy(out + 7, guid, HD_GUID_LEN); else memset(out + 7, 0, HD_GUID_LEN);
     put32(out + 23, msg_id);
-    if (payload_len) memcpy(out + 27, payload, payload_len);
+    if (n1) memcpy(out + 27, p1, n1);
+    if (n2) memcpy(out + 27 + n1, p2, n2);
     put16(out + 27 + payload_len, hd_sum16(out, 27 + payload_len));
     out[29 + payload_len] = 0xAA;
     return (int)total;
@@ -144,6 +152,50 @@ int hd_pl_screen_power(uint8_t *out, size_t cap, int on)
     memcpy(out, t, sizeof t);
     out[8] = on ? 0 : 1;
     return (int)sizeof t;
+}
+
+int hd_pl_screen_params(uint8_t *out, size_t cap, uint16_t width, uint16_t height,
+                        unsigned brightness_percent, uint8_t color_mode)
+{
+    /* LedArt fallback cross-screen layout (x.d()), see docs/PROTOCOL.md 6.1 */
+    static const uint8_t cross[24] = {0, 4, 0, 0, 0, 8, 0, 8, 0, 0, 0, 8, 0, 16, 0, 8,
+                                      0, 4, 0, 16, 0, 8, 0, 8};
+    uint8_t lum[15];
+    if (!out) return HD_ERR_ARG;
+    if (cap < 66) return HD_ERR_BUF;
+    hd_pl_brightness(lum, sizeof lum, brightness_percent);
+    memset(out, 0, 66);
+    out[0] = 'H'; out[1] = 'S'; put16(out + 2, 66);
+    put16(out + 4, width); put16(out + 6, height);
+    memcpy(out + 19, lum + 1, 14);
+    memcpy(out + 35, cross, sizeof cross);
+    out[59] = color_mode;
+    out[60] = 1; /* grey mode: 1 bit */
+    return 66;
+}
+
+int hd_pl_file_start(uint8_t *out, size_t cap, uint16_t file_id, uint16_t chunks)
+{
+    if (!out) return HD_ERR_ARG;
+    if (cap < 5) return HD_ERR_BUF;
+    out[0] = 5; put16(out + 1, file_id); put16(out + 3, chunks);
+    return 5;
+}
+
+int hd_pl_file_data_hdr(uint8_t *out, size_t cap, uint16_t file_id, uint16_t index)
+{
+    if (!out) return HD_ERR_ARG;
+    if (cap < 5) return HD_ERR_BUF;
+    out[0] = 5; put16(out + 1, file_id); put16(out + 3, index);
+    return 5;
+}
+
+int hd_pl_file_end(uint8_t *out, size_t cap, uint16_t file_id)
+{
+    if (!out) return HD_ERR_ARG;
+    if (cap < 3) return HD_ERR_BUF;
+    out[0] = 3; put16(out + 1, file_id);
+    return 3;
 }
 
 int hd_pl_reboot(uint8_t *out, size_t cap, uint8_t type)

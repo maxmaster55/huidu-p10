@@ -12,12 +12,15 @@ static void usage(void)
     fputs("usage: hdctl [-a ADDR] [-p PORT] COMMAND [ARG]\n"
           "  -a ADDR  card IP (default: broadcast 255.255.255.255)\n"
           "  -p PORT  UDP port (default 6101)\n"
+          "  -s WxH   screen size in pixels (default: from discovery, else 32x16)\n"
           "commands:\n"
           "  discover            list cards on the network\n"
           "  info                show device info (first card found)\n"
           "  brightness PCT      0..100\n"
           "  on | off            screen power\n"
           "  time                sync clock to this host's local time\n"
+          "  text STRING         show STRING (built-in 5x7 font; scrolls if too wide)\n"
+          "  setsize             send SET_SCREEN_PARAMETER with the -s size (UNVERIFIED)\n"
           "  reboot TYPE         UNVERIFIED\n", stderr);
 }
 
@@ -51,12 +54,17 @@ int main(int argc, char **argv)
     hd_transport_t t;
     hd_client_t c;
     static uint8_t tx[2048], rx[2048];
+    static uint8_t work[8192];
     hd_device_t devs[8];
+    unsigned sw = 0, sh = 0;
     const char *cmd, *arg;
 
     for (; i < argc && argv[i][0] == '-'; i++) {
         if (!strcmp(argv[i], "-a") && i + 1 < argc) { addr = argv[++i]; broadcast = 0; }
         else if (!strcmp(argv[i], "-p") && i + 1 < argc) port = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-s") && i + 1 < argc) {
+            if (sscanf(argv[++i], "%ux%u", &sw, &sh) != 2) { usage(); return 2; }
+        }
         else { usage(); return 2; }
     }
     if (i >= argc) { usage(); return 2; }
@@ -86,6 +94,15 @@ int main(int argc, char **argv)
     else if (!strcmp(cmd, "on")) r = hd_screen_power(&c, 1);
     else if (!strcmp(cmd, "off")) r = hd_screen_power(&c, 0);
     else if (!strcmp(cmd, "time")) r = hd_set_time(&c, local_epoch());
+    else if (!strcmp(cmd, "text") && arg) {
+        hd_text_opts_t o;
+        if (!sw) { sw = devs[0].params.width; sh = devs[0].params.height; }
+        if (!sw) { sw = 32; sh = 16; }
+        hd_text_opts_default(&o, (uint16_t)sw, (uint16_t)sh);
+        o.file_id = (uint16_t)time(NULL);
+        r = hd_send_text(&c, &o, arg, work, sizeof work);
+    }
+    else if (!strcmp(cmd, "setsize")) r = hd_set_screen_size(&c, (uint16_t)(sw ? sw : 32), (uint16_t)(sh ? sh : 16), 100);
     else if (!strcmp(cmd, "reboot") && arg) r = hd_reboot(&c, (uint8_t)atoi(arg));
     else { usage(); return 2; }
     if (r != HD_OK) { fprintf(stderr, "hdctl: %s failed (%d, status %u)\n", cmd, r, c.last_status); return 1; }

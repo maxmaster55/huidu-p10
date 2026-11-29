@@ -24,6 +24,7 @@ enum {
     HD_CMD_FILE_DATA = 0x03,
     HD_CMD_FILE_END = 0x04,
     HD_CMD_SET_TIME_SWITCH = 0x0E,
+    HD_CMD_SET_SCREEN_PARAMETER = 0x13,
     HD_CMD_SET_TIME = 0x14,
     HD_CMD_SET_LUMINANCE = 0x15,
     HD_CMD_REBOOT = 0x16,
@@ -33,6 +34,8 @@ enum {
 
 /* Reply status codes: 0 = success; others per docs/PROTOCOL.md 3.5. */
 #define HD_STATUS_OK 0
+#define HD_STATUS_SYSTEM_BUSY 3
+#define HD_STATUS_SERIAL_NUMBER_ERROR 6 /* file upload: payload = LE u16 next chunk */
 #define HD_STATUS_CHECKSUM_ERROR 10
 
 /* ---- framing -------------------------------------------------------- */
@@ -44,6 +47,10 @@ uint16_t hd_sum16(const uint8_t *p, size_t len);
  * Returns total length, or HD_ERR_BUF / HD_ERR_ARG. */
 int hd_build_request(uint8_t *out, size_t cap, uint8_t cmd, const uint8_t *guid,
                      uint32_t msg_id, const uint8_t *payload, size_t payload_len);
+/* Same, with the payload given as two consecutive parts (header + data), so
+ * big payloads need no extra copy buffer. */
+int hd_build_request2(uint8_t *out, size_t cap, uint8_t cmd, const uint8_t *guid, uint32_t msg_id,
+                      const uint8_t *p1, size_t n1, const uint8_t *p2, size_t n2);
 
 typedef struct {
     uint8_t guid[HD_GUID_LEN];
@@ -89,6 +96,18 @@ uint32_t hd_civil_to_epoch(unsigned year, unsigned month, unsigned day,
 
 /* Screen power via SET_SPECIFIED_PARAM (on: data 0, off: data 1). 9 bytes. */
 int hd_pl_screen_power(uint8_t *out, size_t cap, int on);
+
+/* SET_SCREEN_PARAMETER (66-byte "HS" block): logical size, fixed brightness
+ * percent, colour mode (0 single, 1 dual, 2 RGB). Play mode / screen type 0
+ * are INFERRED defaults. */
+int hd_pl_screen_params(uint8_t *out, size_t cap, uint16_t width, uint16_t height,
+                        unsigned brightness_percent, uint8_t color_mode);
+
+/* File upload payloads (section 7.1). */
+#define HD_CHUNK_SIZE 1000
+int hd_pl_file_start(uint8_t *out, size_t cap, uint16_t file_id, uint16_t chunks);
+int hd_pl_file_data_hdr(uint8_t *out, size_t cap, uint16_t file_id, uint16_t index); /* 5-byte header */
+int hd_pl_file_end(uint8_t *out, size_t cap, uint16_t file_id);
 
 /* REBOOT payload { 2, type }. UNVERIFIED: meaning of type values (254 = no reply). */
 int hd_pl_reboot(uint8_t *out, size_t cap, uint8_t type);

@@ -28,6 +28,24 @@ endforeach()
 string(APPEND _out "};\n")
 file(WRITE ${VEC_HDR} "${_out}")
 
+# Second vector file: the byte-exact "HI" program and its upload frames.
+set(PROG_JSON ${CMAKE_SOURCE_DIR}/docs/vectors/program_hi.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PROG_JSON})
+file(READ ${PROG_JSON} _pj)
+string(JSON _sf GET "${_pj}" screen_file_hex)
+string(JSON _bm GET "${_pj}" page_bitmap_hex)
+string(JSON _u0 GET "${_pj}" upload 0 request_hex)
+string(JSON _u1 GET "${_pj}" upload 1 request_hex)
+string(JSON _u2 GET "${_pj}" upload 2 request_hex)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/program_gen.h
+"/* generated from docs/vectors/program_hi.json - do not edit */
+#define HD_SCREEN_FILE_HEX \"${_sf}\"
+#define HD_PAGE_BITMAP_HEX \"${_bm}\"
+#define HD_UP_START_HEX \"${_u0}\"
+#define HD_UP_DATA0_HEX \"${_u1}\"
+#define HD_UP_END_HEX \"${_u2}\"
+")
+
 function(hd_test name)
     add_executable(${name} ${name}.c)
     target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
@@ -37,6 +55,7 @@ endfunction()
 
 hd_test(test_proto)
 hd_test(test_client)
+hd_test(test_text)
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)

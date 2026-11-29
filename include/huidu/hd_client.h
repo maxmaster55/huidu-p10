@@ -4,6 +4,7 @@
 #define HUIDU_HD_CLIENT_H
 
 #include "huidu/hd_proto.h"
+#include "huidu/hd_text.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,6 +19,7 @@ typedef struct {
     uint32_t timeout_ms;   /* per attempt; LedArt uses 3000..4200 */
     uint8_t retries;       /* total attempts (LedArt: 5) */
     uint8_t last_status;   /* device status of the last reply */
+    uint16_t last_aux;     /* first LE u16 of that reply's payload (status 6: next chunk) */
 } hd_client_t;
 
 typedef struct {
@@ -50,6 +52,23 @@ int hd_get_info(hd_client_t *c, hd_params_t *out);
 int hd_set_brightness(hd_client_t *c, unsigned percent);
 int hd_screen_power(hd_client_t *c, int on);
 int hd_set_time(hd_client_t *c, uint32_t local_epoch);
+/* Minimum tx buffer for file upload: chunk + 5-byte header + 30-byte frame. */
+#define HD_MIN_TX_BUF (HD_CHUNK_SIZE + 5 + HD_REQ_OVERHEAD)
+
+/* Upload a program/screen file (FILE_START/DATA/END, section 7.1). Needs
+ * tx_cap >= HD_MIN_TX_BUF. Resumes at the chunk the card asks for (status 6). */
+int hd_upload_file(hd_client_t *c, uint16_t file_id, const uint8_t *data, size_t len);
+
+/* Set the card's logical size (SET_SCREEN_PARAMETER, 66-byte HS block).
+ * UNVERIFIED on hardware; only needed if the stored size differs. */
+int hd_set_screen_size(hd_client_t *c, uint16_t width, uint16_t height, unsigned brightness_percent);
+
+/* Render `text` (built-in 5x7 font), build the program file in `work` and
+ * upload it. work must hold the whole file: HD_FILE_OVERHEAD + bitmap
+ * (e.g. 233 B for 32x16 static; ~4 B per text column for a scrolling marquee).
+ * UNVERIFIED on hardware (file layout is from LedArt, never tested on a card). */
+int hd_send_text(hd_client_t *c, const hd_text_opts_t *o, const char *text, uint8_t *work, size_t work_cap);
+
 /* UNVERIFIED on hardware: semantics of `type`. */
 int hd_reboot(hd_client_t *c, uint8_t type);
 
