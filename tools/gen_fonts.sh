@@ -33,12 +33,12 @@ python3 tools/gen_font.py --name arabic12 --height 12 --baseline 9 \
     --src "$NOTO/NotoSansArabic-Regular.ttf:size=8:dy=-1" \
     --subset latin,arabic \
     --note "Sources: Spleen 2.3.0 6x12 (BSD 2-Clause, fonts/LICENSE-Spleen.txt); Noto Kufi Arabic and" \
-    --note "Noto Sans Arabic (SIL OFL 1.1, fonts/LICENSE-OFL.txt), rendered by FreeType without antialias." \
+    --note "Noto Sans Arabic (SIL OFL 1.1, fonts/OFL-1.1.txt), rendered by FreeType without antialias." \
     > src/fonts/hd_font_arabic12.c
 
 python3 tools/gen_font.py --name unifont16 --height 16 --baseline 14 --src "$C/unifont.hex.gz" \
     --subset latin,arabic,punct \
     --note "Source: GNU Unifont 16.0.04, dual GPL-2.0-or-later with the font embedding exception /" \
-    --note "SIL OFL 1.1 (fonts/LICENSE-OFL.txt, fonts/README.md)." \
+    --note "SIL OFL 1.1 (fonts/OFL-1.1.txt, fonts/README.md)." \
     > src/fonts/hd_font_unifont16.c
 echo "fonts regenerated"
