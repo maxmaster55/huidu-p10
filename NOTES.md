@@ -25,3 +25,5 @@
   - Board "W2 V7 1.0 0" should report model 145 (GUID g[1]=FF g[3]=6E); firmware string via mask4 bit5.
 [2026-11-29T15:27:36Z] c-lib: text/program upload done (hd_send_text, byte-exact vs program_hi.json), ESP port+example (not built: no IDF), README. ctest 4/4.
 [2026-11-29T16:36:42Z] text-intl: RENDER API READY fd68aed (branch text-intl) -> include/huidu/hd_render.h + hd_font.h + hd_canvas.h. hd_text_measure/hd_text_draw(+_ex with len/style: dir, scale, marks), hd_text_base_dir, hd_font_t + hd_font_fit/hd_font_by_size, fonts hd_font_5x7/latin8/arabic12/unifont16. hd_canvas_t moved to hd_canvas.h (hd_text.h still includes it). Implementation lands on text-intl next; code against the header until then.
+
+PACMAN MARQUEE 96x16 9c908f6

@@ -1,12 +1,6 @@
-/* Auto-playing Pac-Man streamed to a Huidu HD-W2 card over Wi-Fi/UDP 6101.
- * Wi-Fi credentials are NOT in the firmware: they are entered on the serial console
- * (115200) and kept in NVS. Console commands (one per line):
- *   scan                       NET <idx> <rssi> <ssid>   (HD-* first)
- *   wifi                       clear NVS and run the interactive setup
- *   wifi set <ssid> <password> join + save; prints WIFI OK <ip> | WIFI FAIL <reason>  (quotes ok)
- *   wifi clear                 forget the network
- *   status                     STATUS wifi=<ok|down> ssid=<..> card=<ip|none> fps=<..>
- * The password is never printed. */
+/* Pac-Man chase as one HD-W2 marquee (effect 202): upload once to program flash,
+ * then the card's slider scrolls it. No per-frame UDP. Serial (115200), password never printed:
+ *   scan | wifi | wifi set <ssid> <pass> | wifi clear | status */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,8 +21,9 @@
 #include "driver/uart.h"
 #include "driver/gpio.h"
 #include "huidu/hd_client.h"
+#include "huidu/hd_text.h"
 #include "hd_port_esp.h"
-#include "pacman.h"
+#include "pacman_marquee.h"
 
 static const char *TAG = "pacman";
 
@@ -40,7 +35,7 @@ static SemaphoreHandle_t s_lock;
 static volatile int s_joining, s_want, s_up, s_quiet;
 static volatile int s_reason;
 static char s_ssid[33], s_ip[16] = "none", s_card[16] = "none";
-static volatile float s_fps;
+static volatile int s_playing;
 
 /* ---- NVS -------------------------------------------------------------------- */
 static int cred_load(char *ssid, size_t sn, char *pass, size_t pn)
@@ -194,7 +189,8 @@ static int tokenize(char *s, char **argv, int max)
 
 static void print_status(void)
 {
-    printf("STATUS wifi=%s ssid=%s card=%s fps=%.1f\r\n", s_up ? "ok" : "down", s_ssid, s_card, (double)s_fps);
+    printf("STATUS wifi=%s ssid=%s card=%s playing=%s\r\n", s_up ? "ok" : "down", s_ssid, s_card,
+           s_playing ? "marquee" : "no");
 }
 
 static void print_scan(void)
@@ -293,17 +289,17 @@ static int c_peer(void *x, const uint8_t ip[4]) { counted_t *c = x; return c->in
 static uint32_t c_now(void *x) { counted_t *c = x; return c->in.now_ms(c->in.ctx); }
 static void c_sleep(void *x, uint32_t ms) { counted_t *c = x; if (c->in.sleep_ms) c->in.sleep_ms(c->in.ctx, ms); }
 
-/* ---- game streaming ---------------------------------------------------------- */
-static void stream_once(void)
+/* ---- one-shot program flash (FILE_START/DATA/END -> card 1 MiB) ---------- */
+static void upload_once(void)
 {
-    static uint8_t tx[HD_MIN_TX_BUF + 64], rx[HD_MIN_RX_BUF + 64], work[HD_FILE_OVERHEAD + PM_FB_BYTES + 64];
-    static pacman_t g;
+    static uint8_t tx[HD_MIN_TX_BUF + 64], rx[HD_MIN_RX_BUF + 64], work[PM_MQ_FILE_MAX + 64];
     hd_esp_t port; counted_t ct; hd_transport_t t; hd_client_t c; hd_device_t dev;
-    int r, tries, fails = 0;
-    unsigned w, h, n = 0;
-    int64_t t0, tl, tf;
+    int r, tries, n;
+    unsigned chunks;
 
-    if (hd_esp_udp_open(&port, &ct.in, "255.255.255.255", HD_UDP_PORT, 1) != HD_OK) { ESP_LOGE(TAG, "udp open failed"); vTaskDelay(pdMS_TO_TICKS(2000)); return; }
+    if (hd_esp_udp_open(&port, &ct.in, "255.255.255.255", HD_UDP_PORT, 1) != HD_OK) {
+        ESP_LOGE(TAG, "udp open failed"); return;
+    }
     t.ctx = &ct; t.send = c_send; t.recv = c_recv; t.set_peer = c_peer; t.now_ms = c_now; t.sleep_ms = c_sleep;
     hd_client_init(&c, &t, tx, sizeof tx, rx, sizeof rx, esp_random());
     c.timeout_ms = 1500; c.retries = 3;
@@ -313,49 +309,27 @@ static void stream_once(void)
         ESP_LOGW(TAG, "discover try %d: no card answered (%d)", tries, r);
         if (tries >= 20) break;
     }
-    if (r != 1) { hd_esp_close(&port); vTaskDelay(pdMS_TO_TICKS(3000)); return; }
+    if (r != 1) { hd_esp_close(&port); return; }
     snprintf(s_card, sizeof s_card, "%u.%u.%u.%u", dev.ip[0], dev.ip[1], dev.ip[2], dev.ip[3]);
     ESP_LOGI(TAG, "CARD %s model-id %u size %ux%u firmware '%s' guid-model %u", s_card, (unsigned)dev.params.model,
              dev.params.width, dev.params.height, dev.params.firmware, hd_guid_model(dev.guid));
     hd_client_select(&c, &dev);
-    w = 96; h = 16;
-    if (pm_init(&g, w, h, esp_random())) { ESP_LOGE(TAG, "pm_init 96x16 failed"); hd_esp_close(&port); return; }
-    r = hd_set_screen_size(&c, 96, 16, 80);
-    ESP_LOGI(TAG, "streaming %ux%u chase (set-size %d), cap %d fps", w, h, r, CONFIG_PM_MAX_FPS);
-    ct.tx_b = ct.rx_b = 0;
-    t0 = tl = tf = esp_timer_get_time();
-    while (s_up && fails < 8) {
-        hd_program_t p;
-        pm_tick(&g, pm_ai_input(&g));
-        memset(&p, 0, sizeof p);
-        memcpy(work + HD_FILE_OVERHEAD, g.fb, (size_t)g.stride * g.h);
-        p.w = g.w; p.h = g.h; p.effect = HD_FX_STATIC; p.speed = 10; p.hold_s = 3;
-        memcpy(p.uuid, "PACMAN-GAME-0001", 16);
-        p.bitmap = work + HD_FILE_OVERHEAD; p.bitmap_len = (size_t)g.stride * g.h; p.bitmap_w = g.w;
-        r = hd_build_program(work, sizeof work, &p);
-        if (r > 0) r = hd_upload_file(&c, 0x5043, work, (size_t)r);
-        if (r != HD_OK) { fails++; ESP_LOGW(TAG, "frame upload failed (%d, status %u) [%d/8]", r, c.last_status, fails); }
-        else { fails = 0; n++; }
-        {
-            int64_t now = esp_timer_get_time();
-            if (now - tl >= 5000000) {
-                s_fps = (float)n * 1e6f / (float)(now - t0);
-                ESP_LOGI(TAG, "STREAM frames=%u fps=%.2f tx=%lu B/frame rx=%lu B/frame %ux%u chase",
-                         n, (double)s_fps, n ? ct.tx_b / n : 0, n ? ct.rx_b / n : 0, w, h);
-                tl = now;
-            }
-#if CONFIG_PM_MAX_FPS > 0
-            if (CONFIG_PM_MAX_FPS > 0) {
-                int64_t due = tf + 1000000 / CONFIG_PM_MAX_FPS;
-                if (now < due) vTaskDelay(pdMS_TO_TICKS((due - now) / 1000) + 1);
-                tf = esp_timer_get_time();
-                if (tf - due > 1000000) tf = due;
-            }
-#endif
-        }
+    if (dev.params.width != PM_MQ_W || dev.params.height != PM_MQ_H) {
+        r = hd_set_screen_size(&c, PM_MQ_W, PM_MQ_H, 80);
+        ESP_LOGI(TAG, "SET_SCREEN %ux%u -> %d", (unsigned)PM_MQ_W, (unsigned)PM_MQ_H, r);
     }
-    ESP_LOGW(TAG, "stream ended (wifi %s, fails %d): rediscovering", s_up ? "up" : "down", fails);
-    strcpy(s_card, "none"); s_fps = 0;
+    n = pm_marquee_build(work, sizeof work);
+    if (n < 0) { ESP_LOGE(TAG, "marquee build %d", n); hd_esp_close(&port); return; }
+    chunks = (unsigned)((n + HD_CHUNK_SIZE - 1) / HD_CHUNK_SIZE);
+    r = hd_upload_file(&c, 0x5043, work, (size_t)n);
+    if (r != HD_OK) {
+        ESP_LOGE(TAG, "upload failed (%d, status %u)", r, c.last_status);
+        hd_esp_close(&port);
+        return;
+    }
+    ESP_LOGI(TAG, "UPLOADED bytes=%d chunks=%u", n, chunks);
+    ESP_LOGI(TAG, "PLAYING marquee speed=%u", (unsigned)PM_MQ_SPEED);
+    s_playing = 1;
     hd_esp_close(&port);
 }
 
@@ -379,7 +353,7 @@ void app_main(void)
     gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT);
     gpio_set_pull_mode(GPIO_NUM_0, GPIO_PULLUP_ONLY);
     xTaskCreate(button_task, "btn", 2048, NULL, 3, NULL);
-    ESP_LOGI(TAG, "Pac-Man card streamer. Serial commands: scan | wifi | wifi set <ssid> <pass> | wifi clear | status");
+    ESP_LOGI(TAG, "Pac-Man marquee. Serial commands: scan | wifi | wifi set <ssid> <pass> | wifi clear | status");
 
     /* GPIO0 held 3 s after the app starts (not during reset: that is download mode) re-runs setup. */
     {
@@ -406,8 +380,6 @@ void app_main(void)
     if (!s_up) setup_interactive();
     ESP_LOGI(TAG, "joined '%s' ip %s", s_ssid, s_ip);
     xTaskCreate(console_task, "console", 4096, NULL, 4, NULL);
-    for (;;) {
-        if (!s_up) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
-        stream_once();
-    }
+    if (s_up) upload_once();
+    for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
 }
