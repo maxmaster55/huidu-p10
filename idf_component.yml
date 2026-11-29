@@ -1,0 +1,5 @@
+version: "0.1.0"
+description: "Portable C99 library for Huidu LED controller cards (P10 etc.)"
+url: "https://github.com/maxmaster55/huidu-p10"
+dependencies:
+  idf: ">=5.0"

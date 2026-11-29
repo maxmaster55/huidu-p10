@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""End-to-end test: run hdctl (real UDP sockets) against tools/fake_device.py.
+usage: e2e_udp.py /path/to/hdctl"""
+import os
+import socket
+import subprocess
+import sys
+import threading
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fake_device as fd  # noqa: E402
+
+
+def main():
+    hdctl = sys.argv[1]
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    card = fd.Card()
+    stop = threading.Event()
+    th = threading.Thread(target=fd.serve, args=(sock, card, False, stop.is_set), daemon=True)
+    th.start()
+    fails = 0
+
+    def run(*args):
+        r = subprocess.run([hdctl, "-a", "127.0.0.1", "-p", str(port), *args],
+                           capture_output=True, text=True, timeout=30)
+        return r.returncode, r.stdout + r.stderr
+
+    def check(name, cond, info=""):
+        nonlocal fails
+        print(("ok   " if cond else "FAIL ") + name + ("" if cond else f"  {info}"))
+        fails += 0 if cond else 1
+
+    rc, out = run("discover")
+    check("discover", rc == 0 and "model=145" in out and "size=64x16" in out and "fw=V5.01.1300" in out, out)
+    rc, out = run("info")
+    check("info", rc == 0 and fd.GUID.hex() in out, out)
+    rc, out = run("brightness", "50")
+    check("brightness 50", rc == 0 and card.brightness_raw == 25, out)
+    rc, out = run("brightness", "100")
+    check("brightness 100", rc == 0 and card.brightness_raw == 49, out)
+    rc, out = run("off")
+    check("screen off", rc == 0 and card.screen_on is False, out)
+    rc, out = run("on")
+    check("screen on", rc == 0 and card.screen_on is True, out)
+    rc, out = run("time")
+    check("time sync", rc == 0 and card.local_time is not None and card.local_time > 1.7e9, out)
+    rc, out = run("reboot", "1")
+    check("reboot", rc == 0 and card.rebooted, out)
+    rc, out = run("bogus")
+    check("bad command rejected", rc != 0, out)
+
+    stop.set()
+    th.join(2)
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()
