@@ -1,0 +1,98 @@
+{
+  "generator": "docs/vectors/gen_vectors.py",
+  "example_guid_hex": "10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01",
+  "example_card_id": "6e12ff1015147a165819011b1c1d0001",
+  "example_model": 145,
+  "vectors": [
+    {
+      "name": "discover",
+      "description": "Single-colour card search: GET_PARAMETERS(0x1B) with all-zero GUID, broadcast to 255.255.255.255:6101",
+      "derived_from": "LedArt G3/c.a(): h.j(GET_PARAMETERS, \"\", y3.c.f32953f) ; msg_id is Random().nextInt() in the app, fixed here",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 2a 1b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 12 34 56 78 00 0c ff 0d ec a9 61 00 00 c6 00 01 05 e5 aa",
+      "request_len": 42,
+      "dst_ip": "255.255.255.255",
+      "msg_id": 305419896
+    },
+    {
+      "name": "get_brightness",
+      "description": "GET_PARAMETERS(0x1B) selecting only the brightness block (mask byte3 bit6)",
+      "derived_from": "LedArt N3/n.c(): x.c(y3.c.f32949b={0,0,0x40,0,0,0,0})",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 27 1b 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 00 09 00 00 40 00 00 00 00 05 65 aa",
+      "request_len": 39,
+      "reply_hex": "48 52 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 00 1c 1b 00 00 17 12 34 56 78 00 09 00 00 40 00 00 00 00 00 00 19 31 31 00 00 00 00 00 00 00 00 00 05 cf aa",
+      "reply_len": 54,
+      "reply_note": "SYNTHETIC reply built from the LedArt parser N3/j.d(): header u16=9, 7 mask bytes echoed, then the 14-byte brightness block (mode 0, raw 25 = 50%)",
+      "msg_id": 305419896,
+      "card_id": "6e12ff1015147a165819011b1c1d0001",
+      "guid_hex": "10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01"
+    },
+    {
+      "name": "set_brightness_50",
+      "description": "SET_LUMINANCE(0x15): fixed brightness 50 %",
+      "derived_from": "LedArt N3/n.u() + N3/x.b(); E.b(50)=50 -> /2 = 25 (0x19)",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 2d 15 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 0f 00 00 19 31 31 00 00 00 00 00 00 00 00 00 05 a6 aa",
+      "request_len": 45,
+      "reply_hex": "48 52 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 00 1c 15 00 00 00 12 34 56 78 04 ee aa",
+      "reply_len": 31,
+      "reply_note": "SYNTHETIC minimal success reply (status 0, empty payload) per N3/j.k(); real cards may append data",
+      "msg_id": 305419896
+    },
+    {
+      "name": "set_brightness_100",
+      "description": "SET_LUMINANCE(0x15): fixed brightness 100 % (raw 49)",
+      "derived_from": "LedArt N3/n.u() + N3/x.b(); E.b(100)=98 -> /2 = 49",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 2d 15 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 0f 00 00 31 31 31 00 00 00 00 00 00 00 00 00 05 be aa",
+      "request_len": 45,
+      "msg_id": 305419896
+    },
+    {
+      "name": "set_time",
+      "description": "SET_TIME(0x14): 2026-11-29 12:00:00 local wall clock, no DST",
+      "derived_from": "LedArt N3/n.D(): [14][u32 local-epoch-seconds][dst flag][u32][u32]",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 2c 14 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 0e 6b 0c 13 c0 00 00 00 00 00 00 00 00 00 06 72 aa",
+      "request_len": 44,
+      "msg_id": 305419896,
+      "local_epoch": 1795953600
+    },
+    {
+      "name": "screen_off",
+      "description": "SET_SPECIFIED_PARAM(0x27) group 0 param 1 = 1 -> screen OFF",
+      "derived_from": "LedArt N3/n.t(card,false) -> C(card,0,1,{!false?1:0})",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 27 27 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 08 00 00 01 00 00 00 01 01 05 33 aa",
+      "request_len": 39,
+      "msg_id": 305419896
+    },
+    {
+      "name": "screen_on",
+      "description": "SET_SPECIFIED_PARAM(0x27) group 0 param 1 = 0 -> screen ON",
+      "derived_from": "LedArt N3/n.t(card,true) -> C(card,0,1,{0})",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 27 27 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 08 00 00 01 00 00 00 01 00 05 32 aa",
+      "request_len": 39,
+      "msg_id": 305419896
+    },
+    {
+      "name": "reboot",
+      "description": "REBOOT(0x16) payload [2, 1]",
+      "derived_from": "LedArt N3/n.s(card, i6): payload {2, i6}; i6=254 = no-reply variant; i6=1 shown (value meaning INFERRED)",
+      "transport": "UDP",
+      "dst_port": 6101,
+      "request_hex": "48 54 00 1b 00 20 16 10 ff 12 6e 14 15 16 7a 58 19 01 1b 1c 1d 00 01 12 34 56 78 02 01 05 13 aa",
+      "request_len": 32,
+      "msg_id": 305419896
+    }
+  ]
+}
