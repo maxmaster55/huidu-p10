@@ -1,35 +1,25 @@
 /* Text -> 1-bpp bitmap -> Huidu program file (HC/HP/HA/text item), no malloc.
- * The card receives pixels, not characters, so this library carries a tiny
- * 5x7 font. Layout: docs/PROTOCOL.md section 7. Single colour only. */
+ * The card receives pixels, not characters, so this library renders the
+ * text itself (UTF-8, Arabic shaping, bidi: hd_render.h; fonts: hd_font.h).
+ * Layout: docs/PROTOCOL.md section 7. Single colour only. */
 #ifndef HUIDU_HD_TEXT_H
 #define HUIDU_HD_TEXT_H
 
 #include "huidu/hd_proto.h"
+#include "huidu/hd_canvas.h"
+#include "huidu/hd_render.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* ---- font / canvas ---------------------------------------------------- */
+/* ---- legacy 5x7 helpers (ASCII; kept for compatibility) ---------------- */
 
 const uint8_t *hd_font5x7_glyph(char c); /* 5 column bytes, bit0 = top */
-
-/* A 1-bpp bitmap in a caller buffer. Row-major (page bitmap): stride =
- * w/8 bytes per row, MSB = leftmost pixel. Column-major (continuous scroll):
- * stride = h/8 bytes per column, MSB = top pixel. */
-typedef struct {
-    uint8_t *bits;
-    uint16_t w, h;
-    uint16_t stride;
-    uint8_t column_major;
-} hd_canvas_t;
-
-/* Clears the bitmap. Row-major needs w % 8 == 0, column-major h % 8 == 0. */
-int hd_canvas_init(hd_canvas_t *c, uint8_t *bits, size_t cap, uint16_t w, uint16_t h, int column_major);
-void hd_canvas_set(hd_canvas_t *c, int x, int y);
-/* Draw text with the top-left at (x,y); each font pixel becomes scale x scale. */
+/* Draw text with the top-left at (x,y) in the 5x7 font; each font pixel
+ * becomes scale x scale. Same as hd_text_draw_ex(c, &hd_font_5x7, ...) LTR. */
 void hd_canvas_text(hd_canvas_t *c, int x, int y, const char *s, unsigned scale);
-/* Pixel width of s at the given scale (0 for the empty string). */
+/* Pixel width of s in the 5x7 font at the given scale (0 for the empty string). */
 unsigned hd_text_width(const char *s, unsigned scale);
 
 /* ---- program file ----------------------------------------------------- */
@@ -63,6 +53,12 @@ typedef struct {
     uint16_t screen_w, screen_h;  /* whole card, pixels (from discovery or known layout) */
     uint16_t x, y, w, h;          /* area; w == 0 => whole screen */
     uint8_t scale;                /* font scale; 0 => largest that fits the area height */
+    const hd_font_t *font;        /* NULL => auto: the 5x7 if it covers the text (legacy look),
+                                     else font_size / hd_font_fit for the area height */
+    uint8_t font_size;            /* hd_font_size_t used when font == NULL and the text needs more
+                                     than ASCII; HD_FONT_AUTO = best fit */
+    uint8_t dir;                  /* hd_dir_t base direction, default HD_DIR_AUTO */
+    uint8_t marks;                /* HD_MARKS_*, default HD_MARKS_DROP */
     uint8_t effect;               /* HD_FX_*, default HD_FX_AUTO (use hd_text_opts_default) */
     uint16_t speed;
     uint8_t hold_s;
@@ -72,7 +68,7 @@ typedef struct {
 
 void hd_text_opts_default(hd_text_opts_t *o, uint16_t screen_w, uint16_t screen_h);
 
-/* Render `text` and build the complete program file into out (rendered in
+/* Render `text` (UTF-8) and build the complete program file into out (rendered in
  * place: no extra buffer). Returns file length or <0 (HD_ERR_BUF if cap too small). */
 int hd_text_build_file(uint8_t *out, size_t cap, const hd_text_opts_t *o, const char *text);
 
