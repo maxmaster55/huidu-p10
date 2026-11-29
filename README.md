@@ -147,7 +147,7 @@ Preview without a card: `build/hdrender [-f 7|8|12|16] [-d rtl] [-m] "سلام"`
 The repo root is an IDF component (`idf_component_register` when `ESP_PLATFORM`). Either put
 it in your project's `components/` (or `EXTRA_COMPONENT_DIRS`) and add `REQUIRES huidu-p10`, or use the
 component manager. In code include `hd_port_esp.h` and call `hd_esp_udp_open(...)` instead of the POSIX
-port. A complete project is in `examples/esp32/`. **Not compiled yet** (no IDF toolchain on the dev machine).
+port. A complete project is in `examples/esp32/`. Builds with ESP-IDF v6.1 for esp32 (`cd examples/esp32 && idf.py set-target esp32 build`); not run on hardware.
 
 ## License
 

@@ -1,4 +1,4 @@
-/* Join Wi-Fi, find a Huidu card, show text (or the layout demo: title + scroller + live value). HARDWARE-UNTESTED, not compiled in CI. */
+/* Join Wi-Fi, find a Huidu card, show text (or the layout demo: title + scroller + live value). HARDWARE-UNTESTED; builds with ESP-IDF v6.1 (not in CI). */
 #include <stdio.h>
 #include <string.h>
 
