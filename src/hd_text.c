@@ -32,24 +32,22 @@ void hd_canvas_set(hd_canvas_t *c, int x, int y)
 
 unsigned hd_text_width(const char *s, unsigned scale)
 {
-    size_t n = s ? strlen(s) : 0;
-    return n ? (unsigned)(n * 6 - 1) * scale : 0;
+    hd_text_style_t st;
+    int w = 0;
+    hd_text_style_default(&st);
+    st.dir = HD_DIR_LTR;
+    st.scale = (uint8_t)(scale ? scale : 1);
+    if (!s || hd_text_measure_ex(&hd_font_5x7, s, HD_TEXT_NUL, &st, &w, NULL) != HD_OK) return 0;
+    return (unsigned)w;
 }
 
 void hd_canvas_text(hd_canvas_t *c, int x, int y, const char *s, unsigned scale)
 {
-    if (!scale) scale = 1;
-    for (; *s; s++, x += (int)(6 * scale)) {
-        const uint8_t *g = hd_font5x7_glyph(*s);
-        unsigned col, row, dx, dy;
-        for (col = 0; col < 5; col++)
-            for (row = 0; row < 7; row++) {
-                if (!(g[col] & (1u << row))) continue;
-                for (dy = 0; dy < scale; dy++)
-                    for (dx = 0; dx < scale; dx++)
-                        hd_canvas_set(c, x + (int)(col * scale + dx), y + (int)(row * scale + dy));
-            }
-    }
+    hd_text_style_t st;
+    hd_text_style_default(&st);
+    st.dir = HD_DIR_LTR;
+    st.scale = (uint8_t)(scale ? scale : 1);
+    (void)hd_text_draw_ex(c, &hd_font_5x7, s, HD_TEXT_NUL, x, y, &st);
 }
 
 /* ---- program file --------------------------------------------------------- */
@@ -134,24 +132,52 @@ void hd_text_opts_default(hd_text_opts_t *o, uint16_t screen_w, uint16_t screen_
     o->effect = HD_FX_AUTO;
     o->speed = 10; o->hold_s = 3;
     o->file_id = 1;
+    o->font = NULL;
+    o->font_size = HD_FONT_AUTO;
+    o->dir = HD_DIR_AUTO;
+    o->marks = HD_MARKS_DROP;
+}
+
+/* Font + scale for the options: an explicit font, else the legacy 5x7 when
+ * it covers the text, else the requested size class or the best fit. */
+static const hd_font_t *pick_font(const hd_text_opts_t *o, const char *text, unsigned ah, unsigned *scale)
+{
+    const hd_font_t *f = o->font;
+    if (!f && hd_font_covers(&hd_font_5x7, text)) f = &hd_font_5x7;
+    if (!f && o->font_size != HD_FONT_AUTO) f = hd_font_by_size((hd_font_size_t)o->font_size);
+    if (!f) {
+        f = hd_font_fit(ah, text, scale);
+        if (o->scale) *scale = o->scale;
+        return f;
+    }
+    *scale = o->scale ? o->scale : ah / f->height;
+    return f;
 }
 
 int hd_text_build_file(uint8_t *out, size_t cap, const hd_text_opts_t *o, const char *text)
 {
     hd_program_t p;
     hd_canvas_t cv;
+    hd_text_style_t st;
+    const hd_font_t *font;
     uint16_t aw, ah;
-    unsigned scale, tw, shift;
+    unsigned scale = 0, tw, shift;
     uint8_t fx;
-    int r, ty;
+    int r, ty, w;
 
     if (!out || !o || !text || !o->screen_w || !o->screen_h) return HD_ERR_ARG;
     aw = o->w ? o->w : (uint16_t)(o->screen_w - o->x);
     ah = o->h ? o->h : (uint16_t)(o->screen_h - o->y);
     if ((unsigned)o->x + aw > o->screen_w || (unsigned)o->y + ah > o->screen_h) return HD_ERR_ARG;
-    scale = o->scale ? o->scale : ah / 7;
-    if (scale == 0 || 7 * scale > ah) return HD_ERR_ARG;
-    tw = hd_text_width(text, scale);
+    font = pick_font(o, text, ah, &scale);
+    if (!font || scale == 0 || scale > 255 || font->height * scale > ah) return HD_ERR_ARG;
+    hd_text_style_default(&st);
+    st.dir = (hd_dir_t)o->dir;
+    st.scale = (uint8_t)scale;
+    st.marks = o->marks;
+    r = hd_text_measure_ex(font, text, HD_TEXT_NUL, &st, &w, NULL);
+    if (r != HD_OK) return r;
+    tw = (unsigned)w;
     fx = o->effect;
     if (fx == HD_FX_AUTO) fx = tw <= aw ? HD_FX_STATIC : HD_FX_MARQUEE_LEFT;
 
@@ -159,26 +185,33 @@ int hd_text_build_file(uint8_t *out, size_t cap, const hd_text_opts_t *o, const 
     p.x = o->x; p.y = o->y; p.w = aw; p.h = ah;
     p.effect = fx; p.speed = o->speed; p.hold_s = o->hold_s;
     memcpy(p.uuid, o->uuid, 16);
-    ty = (int)(ah - 7 * scale) / 2;
+    ty = (int)(ah - font->height * scale) / 2;
 
     if (cap < HD_FILE_OVERHEAD) return HD_ERR_BUF;
     if (fx == HD_FX_MARQUEE_LEFT || fx == 203) {
         unsigned cols = tw + 1, h32 = round_up(ah, 32);
+        if (cols > 0xFFFFu) return HD_ERR_BUF;
         r = hd_canvas_init(&cv, out + HD_FILE_OVERHEAD, cap - HD_FILE_OVERHEAD, (uint16_t)cols, (uint16_t)h32, 1);
         if (r != HD_OK) return r;
-        hd_canvas_text(&cv, 0, ty, text, scale);
+        r = hd_text_draw_ex(&cv, font, text, HD_TEXT_NUL, 0, ty, &st);
         p.bitmap_w = (uint16_t)cols; p.column_major = 1;
         p.bitmap_len = (size_t)cv.stride * cols;
     } else {
-        /* page: area width + x%32 shift, rounded up to a multiple of 32 */
+        /* page: area width + x%32 shift, rounded up to a multiple of 32; RTL text
+         * that overflows keeps its start (right edge) visible */
+        int tx;
         shift = o->x % 32;
         r = hd_canvas_init(&cv, out + HD_FILE_OVERHEAD, cap - HD_FILE_OVERHEAD,
                            (uint16_t)round_up(aw + shift, 32), ah, 0);
         if (r != HD_OK) return r;
-        hd_canvas_text(&cv, (int)(shift + (tw < aw ? (aw - tw) / 2 : 0)), ty, text, scale);
+        if (tw < aw) tx = (int)(shift + (aw - tw) / 2);
+        else if (hd_text_base_dir(text, HD_TEXT_NUL) == HD_DIR_RTL && o->dir != HD_DIR_LTR) tx = (int)(shift + aw) - (int)tw;
+        else tx = (int)shift;
+        r = hd_text_draw_ex(&cv, font, text, HD_TEXT_NUL, tx, ty, &st);
         p.bitmap_w = cv.w;
         p.bitmap_len = (size_t)cv.stride * ah;
     }
+    if (r < 0) return r;
     p.bitmap = out + HD_FILE_OVERHEAD;
     return hd_build_program(out, cap, &p);
 }
