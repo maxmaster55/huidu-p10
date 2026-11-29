@@ -40,3 +40,8 @@ if(HUIDU_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
+
+option(HD_BUILD_GAMES "Build example games (examples/pacman)" ON)
+if(HD_BUILD_GAMES)
+    add_subdirectory(examples/pacman)
+endif()

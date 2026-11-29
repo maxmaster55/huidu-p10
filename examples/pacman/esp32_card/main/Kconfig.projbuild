@@ -1,0 +1,17 @@
+menu "Pac-Man card streamer"
+    config PM_SSID_PREFIX
+        string "Preferred SSID prefix when scanning"
+        default "HD-"
+    config PM_DEFAULT_PASSWORD_HINT
+        string "Password used on empty Enter (never printed)"
+        default ""
+    config PM_MAX_FPS
+        int "Game/stream frame cap (0 = as fast as the card acks)"
+        default 12
+    config PM_FALLBACK_W
+        int "Panel width if discovery does not report one"
+        default 32
+    config PM_FALLBACK_H
+        int "Panel height if discovery does not report one"
+        default 16
+endmenu
