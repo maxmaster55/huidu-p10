@@ -318,9 +318,10 @@ static void stream_once(void)
     ESP_LOGI(TAG, "CARD %s model-id %u size %ux%u firmware '%s' guid-model %u", s_card, (unsigned)dev.params.model,
              dev.params.width, dev.params.height, dev.params.firmware, hd_guid_model(dev.guid));
     hd_client_select(&c, &dev);
-    w = dev.params.width; h = dev.params.height;
-    if (pm_init(&g, w, h, esp_random())) { w = CONFIG_PM_FALLBACK_W; h = CONFIG_PM_FALLBACK_H; if (pm_init(&g, w, h, esp_random())) { w = 32; h = 16; pm_init(&g, w, h, esp_random()); } }
-    ESP_LOGI(TAG, "streaming %ux%u auto-play, cap %d fps", w, h, CONFIG_PM_MAX_FPS);
+    w = 96; h = 16;
+    if (pm_init(&g, w, h, esp_random())) { ESP_LOGE(TAG, "pm_init 96x16 failed"); hd_esp_close(&port); return; }
+    r = hd_set_screen_size(&c, 96, 16, 80);
+    ESP_LOGI(TAG, "streaming %ux%u chase (set-size %d), cap %d fps", w, h, r, CONFIG_PM_MAX_FPS);
     ct.tx_b = ct.rx_b = 0;
     t0 = tl = tf = esp_timer_get_time();
     while (s_up && fails < 8) {
@@ -339,16 +340,18 @@ static void stream_once(void)
             int64_t now = esp_timer_get_time();
             if (now - tl >= 5000000) {
                 s_fps = (float)n * 1e6f / (float)(now - t0);
-                ESP_LOGI(TAG, "STREAM frames=%u fps=%.2f tx=%lu B/frame rx=%lu B/frame score=%u level=%u lives=%u",
-                         n, (double)s_fps, n ? ct.tx_b / n : 0, n ? ct.rx_b / n : 0, (unsigned)g.score, g.level, g.lives);
+                ESP_LOGI(TAG, "STREAM frames=%u fps=%.2f tx=%lu B/frame rx=%lu B/frame %ux%u chase",
+                         n, (double)s_fps, n ? ct.tx_b / n : 0, n ? ct.rx_b / n : 0, w, h);
                 tl = now;
             }
+#if CONFIG_PM_MAX_FPS > 0
             if (CONFIG_PM_MAX_FPS > 0) {
                 int64_t due = tf + 1000000 / CONFIG_PM_MAX_FPS;
                 if (now < due) vTaskDelay(pdMS_TO_TICKS((due - now) / 1000) + 1);
                 tf = esp_timer_get_time();
                 if (tf - due > 1000000) tf = due;
             }
+#endif
         }
     }
     ESP_LOGW(TAG, "stream ended (wifi %s, fails %d): rediscovering", s_up ? "up" : "down", fails);

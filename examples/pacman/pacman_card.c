@@ -29,7 +29,7 @@ int main(int argc, char **argv)
     static pacman_t g;
     static uint8_t tx[HD_MIN_TX_BUF + 64], rx[HD_MIN_RX_BUF + 64], work[HD_FILE_OVERHEAD + PM_FB_BYTES + 64];
     const char *ip = NULL;
-    unsigned port = 6101, w = 32, h = 16, seed = 1, frames = 0, min_ms = 0, n = 0, fails = 0;
+    unsigned port = 6101, w = 96, h = 16, seed = 1, frames = 0, min_ms = 0, n = 0, fails = 0;
     int keys = 0, quit = 0, i, r;
     hd_posix_t px; counted_t ct; hd_transport_t t; hd_client_t c; hd_device_t dev;
     double t0, tl;
@@ -61,7 +61,6 @@ int main(int argc, char **argv)
     while (!quit && (!frames || n < frames)) {
         hd_program_t p;
         pm_dir_t in = keys ? pm_term_poll(0, &quit) : pm_ai_input(&g);
-        if (keys && g.state >= PM_ST_WIN && in == PM_NONE) in = PM_NONE;
         pm_tick(&g, in);
         memset(&p, 0, sizeof p);
         memcpy(work + HD_FILE_OVERHEAD, g.fb, (size_t)g.stride * g.h);
@@ -75,7 +74,7 @@ int main(int argc, char **argv)
         if (now_s() - tl >= 2.0 || (frames && n == frames)) {
             double el = now_s() - t0;
             fprintf(stderr, "frames %u  %.2f fps  %lu B sent/frame in %.1f pkts, %lu B recv/frame  score %u\n", n, n / el,
-                    ct.tx_b / n, (double)ct.tx_n / n, ct.rx_b / n, (unsigned)g.score);
+                    ct.tx_b / n, (double)ct.tx_n / n, ct.rx_b / n, (unsigned)g.tick_count);
             tl = now_s();
         }
         if (min_ms) { struct timespec ts = {0, (long)min_ms * 1000000L}; nanosleep(&ts, NULL); }

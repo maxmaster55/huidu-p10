@@ -7,10 +7,10 @@ menu "Pac-Man card streamer"
         default ""
     config PM_MAX_FPS
         int "Game/stream frame cap (0 = as fast as the card acks)"
-        default 12
+        default 0
     config PM_FALLBACK_W
         int "Panel width if discovery does not report one"
-        default 32
+        default 96
     config PM_FALLBACK_H
         int "Panel height if discovery does not report one"
         default 16
