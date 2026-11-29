@@ -373,6 +373,67 @@ static void test_push(void)
     CHECK_EQ(hd_layout_push(NULL, &c), HD_ERR_ARG);
 }
 
+static char ARBUF[32];
+
+static void test_arabic(void)
+{
+    hd_layout_t l;
+    hd_segment_t s[2];
+    parsed_area_t a[2];
+    uint8_t bits[64 * 2], ref[4096];
+    int n, f, la, rn;
+    hd_canvas_t cv;
+    int w, h;
+    printf("  Arabic: font choice, auto RTL, shaped digits (real fonts)\n");
+    /* "salam" in a 16 px area: needs the 12 px Arabic font; RTL so START = right */
+    s[0] = hd_seg_fixed(0, 0, 64, 16, "\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85");
+    CHECK_EQ(hd_layout_init(&l, 64, 16, s, 1, WORK, sizeof WORK), HD_OK);
+    n = hd_layout_render(&l, WORK, sizeof WORK);
+    CHECK_EQ(parse(WORK, (size_t)n, a, 1), 1);
+    CHECK(lit_cols(a[0].bm, 8, 64, 16, &f, &la));
+    CHECK(la >= 60);                                        /* hugs the right edge */
+    CHECK(f > 20);                                          /* and is not the left-aligned 5x7 '?' row */
+    s[0].align = HD_ALIGN_LEFT;                             /* explicit alignment wins over RTL start */
+    n = hd_layout_render(&l, WORK, sizeof WORK); parse(WORK, (size_t)n, a, 1);
+    lit_cols(a[0].bm, 8, 64, 16, &f, &la); CHECK(f <= 2 && la < 40);
+    /* same file as the single-text API with the same text */
+    {
+        hd_text_opts_t o;
+        s[0].align = HD_ALIGN_CENTER;
+        n = hd_layout_render(&l, WORK, sizeof WORK);
+        hd_text_opts_default(&o, 64, 16);
+        rn = hd_text_build_file(ref, sizeof ref, &o, "\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85");
+        CHECK_EQ(n, rn);
+        CHECK(n == rn && !memcmp(WORK, ref, (size_t)n));
+    }
+    /* Arabic template + Arabic-Indic digits: pixels equal an independent hd_text_draw of the formatted text */
+    s[0] = hd_seg_live(0, 0, 64, 16, "\xD8\xB3 {}", ARBUF, sizeof ARBUF);
+    s[0].vflags = HD_VF_ARABIC_DIGITS;
+    CHECK_EQ(hd_layout_init(&l, 64, 16, s, 1, WORK, sizeof WORK), HD_OK);
+    CHECK_EQ(hd_layout_set_int(&l, &s[0], 25), 1);
+    n = hd_layout_render(&l, WORK, sizeof WORK);
+    CHECK_EQ(parse(WORK, (size_t)n, a, 1), 1);
+    {
+        hd_font_t const *fnt = hd_font_fit(16, "\xD9\xA0", NULL);
+        hd_canvas_init(&cv, bits, sizeof bits, 64, 16, 0);
+        CHECK(fnt != NULL);
+        CHECK_EQ(hd_text_measure(fnt, ARBUF, HD_DIR_RTL, &w, &h), HD_OK);
+        hd_text_draw(&cv, fnt, ARBUF, 64 - w, (16 - h) / 2, HD_DIR_RTL);
+        CHECK_MEM(a[0].bm, bits, 128);
+    }
+    CHECK_EQ(hd_layout_set_int(&l, &s[0], 26), 1);
+    CHECK(strlen(ARBUF) == 2 + 1 + 4);
+    /* text beyond the renderer's HD_TEXT_MAX_CHARS is rejected at validation, not at render time */
+    {
+        static char big[800];
+        size_t k;
+        for (k = 0; k + 2 < sizeof big - 1; k += 2) { big[k] = (char)0xD8; big[k + 1] = (char)0xB3; }
+        s[0] = hd_seg_scroll(0, 0, 64, 16, big);
+        CHECK_EQ(hd_layout_init(&l, 64, 16, s, 1, WORK, sizeof WORK), HD_ERR_ARG);
+        CHECK(l.err_seg == 0 && l.err_msg);
+    }
+}
+
 static void test_wire_cost(void)
 {
     unsigned fr;
@@ -391,6 +452,7 @@ int main(void)
     test_render_multi_area();
     test_alignment_and_rtl();
     test_format();
+    test_arabic();
     test_push();
     test_wire_cost();
     HD_TEST_DONE();
