@@ -39,7 +39,7 @@ static hd_segment_t seg_base(hd_seg_type_t t, uint16_t x, uint16_t y, uint16_t w
 {
     hd_segment_t s;
     memset(&s, 0, sizeof s);
-    s.type = t; s.x = x; s.y = y; s.w = w; s.h = h; s.text = text;
+    s.type = t; s.x = x; s.y = y; s.w = w; s.h = h; s.text = text; s.hold_s = 3;
     return s;
 }
 
@@ -497,11 +497,11 @@ int hd_layout_render(hd_layout_t *l, uint8_t *out, size_t cap)
             if (o->tw < (int)g->w) off = align == HD_ALIGN_CENTER ? (g->w - (unsigned)o->tw) / 2 : align == HD_ALIGN_RIGHT ? g->w - (unsigned)o->tw : 0;
             hd_text_draw_ex(&cv, o->font, seg_str(g), HD_TEXT_NUL, (int)(shift + off), ty, &st);
         }
-        last = last_lit(&cv);
-        content = last < 0 ? 0u : (unsigned)last;
         if (o->column_major) {
-            content = (unsigned)(last < 0 ? 0 : last + 4);
-            if (content > o->bm_w) content = o->bm_w;
+            content = o->bm_w;
+        } else {
+            last = last_lit(&cv);
+            content = last < 0 ? o->bm_w : (unsigned)last;
         }
         put16(it, 22); it[2] = 0x30; put16(it + 3, 1);
         put16(it + 5, (g->type == HD_SEG_SCROLL && g->loops) ? g->loops : 1u);
@@ -510,7 +510,7 @@ int hd_layout_render(hd_layout_t *l, uint8_t *out, size_t cap)
         it[19] = 0; put16(it + 20, content);
         it[22] = o->fx; it[23] = 201;
         put16(it + 24, g->speed ? g->speed : 13u);
-        it[26] = g->hold_s ? g->hold_s : 3;
+        it[26] = g->hold_s;
         put16(it + 27, 0);
         area_off += AREA_FIXED + o->bm_len;
     }

@@ -36,7 +36,7 @@ typedef struct {
     uint16_t x, y, w, h;      /* area on the screen, pixels */
     uint8_t effect;           /* HD_FX_* (HD_FX_MARQUEE_LEFT => column-major) */
     uint16_t speed;           /* default 10 (smaller = faster, INFERRED) */
-    uint8_t hold_s;           /* default 3 */
+    uint8_t hold_s;           /* hold time in seconds (0 = no hold) */
     uint8_t uuid[16];         /* program id, any value */
     const uint8_t *bitmap;    /* page bitmap as sent; may already sit at its final place in out */
     size_t bitmap_len;

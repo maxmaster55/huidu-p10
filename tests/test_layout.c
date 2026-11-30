@@ -191,11 +191,25 @@ static void test_render_multi_area(void)
         hd_canvas_text(&cv, 32 - (int)hd_text_width("T= 7C", 1), 0, "T= 7C", 1);
         CHECK_MEM(a[2].bm, bits, 32);
     }
-    /* scroll right + effect codes */
+    /* scroll right + effect codes + hold_s=0 + scroll_pad preserved in content */
     s[1].scroll_right = 1;
+    s[1].hold_s = 0;
+    s[1].scroll_pad = 24;
     n = hd_layout_render(&l, WORK, sizeof WORK);
     CHECK_EQ(parse(WORK, (size_t)n, a, 4), 3);
     CHECK_EQ(a[1].effect, 203);
+    CHECK_EQ(a[1].hold, 0);
+    CHECK_EQ(a[1].content, a[1].bm_len / 4);
+    /* empty static segment sets content = bm_w instead of 0 */
+    {
+        hd_layout_t bl;
+        hd_segment_t bs = hd_seg_fixed(0, 0, 32, 16, " "); bs.hold_s = 0;
+        parsed_area_t ba[1];
+        CHECK_EQ(hd_layout_init(&bl, 32, 16, &bs, 1, WORK, sizeof WORK), HD_OK);
+        CHECK_EQ(parse(WORK, (size_t)hd_layout_render(&bl, WORK, sizeof WORK), ba, 1), 1);
+        CHECK_EQ(ba[0].hold, 0);
+        CHECK_EQ(ba[0].content, 32u);
+    }
     /* work buffer exactly the file size is enough */
     CHECK_EQ(hd_layout_render(&l, WORK, (size_t)n), n);
     CHECK_EQ(hd_layout_render(&l, WORK, (size_t)n - 1), HD_ERR_BUF);

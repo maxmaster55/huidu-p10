@@ -145,6 +145,28 @@ static void test_build_text(void)
     hd_text_opts_default(&o, 64, 16); o.x = 40; o.w = 24;
     n = hd_text_build_file(out, sizeof out, &o, "A");
     CHECK_EQ(n, (int)(HD_FILE_OVERHEAD + 16u * 32 / 8));
+
+    /* hold_s = 0 encoded directly, blank static frame sets content = bitmap_w, marquee keeps full bitmap_w */
+    {
+        uint8_t bm[256];
+        hd_program_t p;
+        memset(bm, 0, sizeof bm);
+        memset(&p, 0, sizeof p);
+        p.w = 32; p.h = 16; p.effect = HD_FX_STATIC; p.speed = 10; p.hold_s = 0;
+        p.bitmap = bm; p.bitmap_w = 32; p.bitmap_len = 64; p.column_major = 0;
+        n = hd_build_program(out, sizeof out, &p);
+        CHECK_EQ(n, (int)(HD_FILE_OVERHEAD + 64u));
+        CHECK_EQ(out[140 + 26], 0);
+        CHECK_EQ(((unsigned)out[140 + 20] << 8) | out[140 + 21], 32u);
+
+        /* column-major marquee with 1 lit column + trailing blank columns keeps full bitmap_w */
+        bm[0] = 0xFF;
+        p.effect = HD_FX_MARQUEE_LEFT; p.column_major = 1; p.bitmap_w = 64; p.bitmap_len = 256;
+        n = hd_build_program(out, sizeof out, &p);
+        CHECK_EQ(n, (int)(HD_FILE_OVERHEAD + 256u));
+        CHECK_EQ(out[140 + 26], 0);
+        CHECK_EQ(((unsigned)out[140 + 20] << 8) | out[140 + 21], 64u);
+    }
 }
 
 static void test_send_text(void)

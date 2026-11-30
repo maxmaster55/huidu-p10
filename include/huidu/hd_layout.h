@@ -53,7 +53,7 @@ typedef struct hd_segment {
     uint16_t speed;              /* card speed units, 0 = 10 (smaller = faster, verified HD-W2) */
     uint16_t scroll_pad;         /* extra blank columns after the text (0 = none) */
     uint8_t loops;               /* SCROLL: play count per program cycle, 0 = 1 (INFERRED) */
-    uint8_t hold_s;              /* hold time, 0 = 3 */
+    uint8_t hold_s;              /* hold time in seconds (0 = no hold) */
     uint8_t vwidth;              /* LIVE: min. number width (right aligned), 0 = natural */
     uint8_t vdecimals;           /* LIVE: decimals for floats (0..6) */
     uint8_t vflags;              /* HD_VF_* */

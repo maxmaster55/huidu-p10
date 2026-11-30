@@ -84,11 +84,11 @@ int hd_build_program(uint8_t *out, size_t cap, const hd_program_t *p)
     total = HD_FILE_OVERHEAD + p->bitmap_len;
     if (cap < total) return HD_ERR_BUF;
     if (p->bitmap != out + HD_FILE_OVERHEAD) memmove(out + HD_FILE_OVERHEAD, p->bitmap, p->bitmap_len);
-    last = last_lit_x(out + HD_FILE_OVERHEAD, p->bitmap_len, p->bitmap_w, p->column_major);
-    content = last < 0 ? 0u : (unsigned)last;
     if (p->column_major) {
-        content = (unsigned)(last < 0 ? 0 : last + 4);
-        if (content > p->bitmap_w) content = p->bitmap_w;
+        content = p->bitmap_w;
+    } else {
+        last = last_lit_x(out + HD_FILE_OVERHEAD, p->bitmap_len, p->bitmap_w, 0);
+        content = last < 0 ? p->bitmap_w : (unsigned)last;
     }
     memset(out, 0, HD_FILE_OVERHEAD - 0);
 
@@ -119,7 +119,7 @@ int hd_build_program(uint8_t *out, size_t cap, const hd_program_t *p)
     it[19] = 0; put16(it + 20, content);
     it[22] = p->effect; it[23] = 201;
     put16(it + 24, p->speed ? p->speed : 10);
-    it[26] = p->hold_s ? p->hold_s : 3;
+    it[26] = p->hold_s;
     put16(it + 27, 0);
     off = (size_t)(it + 29 - out);
     return off == HD_FILE_OVERHEAD ? (int)total : HD_ERR_PROTO;
