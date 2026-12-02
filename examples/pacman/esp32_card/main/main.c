@@ -23,7 +23,8 @@
 #include "huidu/hd_client.h"
 #include "huidu/hd_text.h"
 #include "hd_port_esp.h"
-#include "pacman_marquee.h"
+#include "arabic_screen.h"
+#include "esp_http_client.h"
 
 static const char *TAG = "pacman";
 
@@ -290,12 +291,45 @@ static uint32_t c_now(void *x) { counted_t *c = x; return c->in.now_ms(c->in.ctx
 static void c_sleep(void *x, uint32_t ms) { counted_t *c = x; if (c->in.sleep_ms) c->in.sleep_ms(c->in.ctx, ms); }
 
 /* ---- one-shot program flash (FILE_START/DATA/END -> card 1 MiB) ---------- */
+
+/* InterLock sensor AP: GET http://192.168.4.1/data */
+static int heat_fetch(const char *host, char *out, size_t cap)
+{
+    char url[64];
+    esp_http_client_config_t cfg = {0};
+    esp_http_client_handle_t h;
+    int n, st;
+    snprintf(url, sizeof url, "http://%s/data", host);
+    cfg.url = url;
+    cfg.timeout_ms = 2000;
+    h = esp_http_client_init(&cfg);
+    if (!h) return -1;
+    if (esp_http_client_open(h, 0) != ESP_OK) { esp_http_client_cleanup(h); return -2; }
+    esp_http_client_fetch_headers(h);
+    n = esp_http_client_read(h, out, (int)cap - 1);
+    st = esp_http_client_get_status_code(h);
+    esp_http_client_close(h);
+    esp_http_client_cleanup(h);
+    if (n < 0 || st != 200) return -3;
+    out[n] = 0;
+    return 0;
+}
+static int heat_parse(const char *json, double *t, double *h)
+{
+    const char *pt = strstr(json, "\"temperature\"");
+    const char *qh = strstr(json, "\"humidity\"");
+    if (!pt || !qh) return -1;
+    pt = strchr(pt, ':'); qh = strchr(qh, ':');
+    if (!pt || !qh) return -1;
+    *t = atof(pt + 1);
+    *h = atof(qh + 1);
+    return 0;
+}
 static void upload_once(void)
 {
-    static uint8_t tx[HD_MIN_TX_BUF + 64], rx[HD_MIN_RX_BUF + 64], work[PM_MQ_FILE_MAX + 64];
+    static uint8_t tx[HD_MIN_TX_BUF + 64], rx[HD_MIN_RX_BUF + 64];
     hd_esp_t port; counted_t ct; hd_transport_t t; hd_client_t c; hd_device_t dev;
     int r, tries, n;
-    unsigned chunks;
 
     if (hd_esp_udp_open(&port, &ct.in, "255.255.255.255", HD_UDP_PORT, 1) != HD_OK) {
         ESP_LOGE(TAG, "udp open failed"); return;
@@ -314,22 +348,28 @@ static void upload_once(void)
     ESP_LOGI(TAG, "CARD %s model-id %u size %ux%u firmware '%s' guid-model %u", s_card, (unsigned)dev.params.model,
              dev.params.width, dev.params.height, dev.params.firmware, hd_guid_model(dev.guid));
     hd_client_select(&c, &dev);
-    if (dev.params.width != PM_MQ_W || dev.params.height != PM_MQ_H) {
-        r = hd_set_screen_size(&c, PM_MQ_W, PM_MQ_H, 80);
-        ESP_LOGI(TAG, "SET_SCREEN %ux%u -> %d", (unsigned)PM_MQ_W, (unsigned)PM_MQ_H, r);
+    if (dev.params.width != 96 || dev.params.height != 16) {
+        r = hd_set_screen_size(&c, 96, 16, 80);
+        ESP_LOGI(TAG, "SET_SCREEN %ux%u -> %d", 96u, 16u, r);
     }
-    n = pm_marquee_build(work, sizeof work);
-    if (n < 0) { ESP_LOGE(TAG, "marquee build %d", n); hd_esp_close(&port); return; }
-    chunks = (unsigned)((n + HD_CHUNK_SIZE - 1) / HD_CHUNK_SIZE);
-    r = hd_upload_file(&c, 0x5043, work, (size_t)n);
-    if (r != HD_OK) {
-        ESP_LOGE(TAG, "upload failed (%d, status %u)", r, c.last_status);
-        hd_esp_close(&port);
-        return;
-    }
-    ESP_LOGI(TAG, "UPLOADED bytes=%d chunks=%u", n, chunks);
-    ESP_LOGI(TAG, "PLAYING marquee speed=%u", (unsigned)PM_MQ_SPEED);
+    r = arabic_temp_init(96, 16);
+    if (r != HD_OK) { ESP_LOGE(TAG, "arabic_temp_init %d", r); hd_esp_close(&port); return; }
     s_playing = 1;
+    while (s_up) {
+        double t = 10.0 + (double)(esp_random() % 251) / 10.0;
+        double h = -1;
+        {
+            char body[160];
+            int hr = heat_fetch("192.168.4.1", body, sizeof body);
+            if (hr == 0 && heat_parse(body, &t, &h) == 0)
+                ESP_LOGI(TAG, "HEAT %.1f C %.1f %%", t, h);
+            else
+                ESP_LOGW(TAG, "HEAT miss (%d), using random", hr);
+        }
+        n = arabic_temp_set(&c, t, h);
+        ESP_LOGI(TAG, "TEMP %.1f C -> %d", t, n);
+        vTaskDelay(pdMS_TO_TICKS(arabic_temp_pass_ms()));
+    }
     hd_esp_close(&port);
 }
 
@@ -353,7 +393,7 @@ void app_main(void)
     gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT);
     gpio_set_pull_mode(GPIO_NUM_0, GPIO_PULLUP_ONLY);
     xTaskCreate(button_task, "btn", 2048, NULL, 3, NULL);
-    ESP_LOGI(TAG, "Pac-Man marquee. Serial commands: scan | wifi | wifi set <ssid> <pass> | wifi clear | status");
+    ESP_LOGI(TAG, "Arabic live temp. Serial commands: scan | wifi | wifi set <ssid> <pass> | wifi clear | status");
 
     /* GPIO0 held 3 s after the app starts (not during reset: that is download mode) re-runs setup. */
     {
